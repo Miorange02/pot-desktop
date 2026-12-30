@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Mio",
+  "version": "0.1.0",
+  "identifier": "io.miorange.mio",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:1421",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost",
+      "capabilities": [
+        { "identifier": "reader", "windows": ["reader"], "permissions": [
+          "core:event:allow-listen","core:event:allow-unlisten",
+          "core:window:allow-start-dragging","core:window:allow-set-always-on-top",
+          "core:window:allow-destroy","core:window:allow-hide","core:window:allow-show","core:window:allow-set-focus"
+        ]}
+      ]
+    }
+  },
+  "bundle": { "active": true, "targets": "all", "icon": ["icons/icon.png","icons/icon.ico"] }
+}
