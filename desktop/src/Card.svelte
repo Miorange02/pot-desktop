@@ -1,8 +1,10 @@
 <script lang="ts">
-    import { ChevronsDownUp, ChevronsUpDown, X, Volume2, Copy, Check, Repeat2, RotateCw } from '@lucide/svelte';
-    import { names, logo, speak, type Preferences } from './preferences';
+    import { Star, ChevronsDownUp, ChevronsUpDown, X, Volume2, Copy, Check, Repeat2, RotateCw } from '@lucide/svelte';
+    import { catalog, serviceName, logo } from './services';
+    import { vocabulary, toggleWord, speak, type Preferences } from './preferences';
     import type { Card, Target } from './reader';
     let {
+        original,
         card,
         prefs,
         target,
@@ -12,6 +14,7 @@
         dragStart,
         drop,
     }: {
+        original: string;
         card: Card & { busy?: boolean };
         prefs: Preferences;
         target: Target;
@@ -21,6 +24,25 @@
         dragStart: () => void;
         drop: () => void;
     } = $props();
+    let saved = $state(false);
+    function syncStar() {
+        saved = !!card.result && vocabulary().some((v) => v.text === original && v.provider === card.provider);
+    }
+    $effect(syncStar);
+    function favorite() {
+        try {
+            toggleWord({
+                text: original,
+                result: card.result!,
+                provider: card.provider,
+                name: serviceName(card.provider, prefs.configs),
+                time: Date.now(),
+            });
+            syncStar();
+        } catch {
+            copied = '生词本空间不足';
+        }
+    }
     let folded = $state(false);
     let full = $state(false);
     let copied = $state('');
@@ -43,6 +65,11 @@
     }
 </script>
 
+<svelte:window
+    onstorage={(e) => {
+        if (e.key === 'vocabulary') syncStar();
+    }}
+/>
 <section aria-label={card.provider}>
     <!-- svelte-ignore a11y_no_static_element_interactions (the same order can be changed via keyboard in Settings) -->
     <header
@@ -60,7 +87,7 @@
             alt=""
             draggable="false"
         />
-        <strong>{names[card.provider]}</strong>
+        <strong>{serviceName(card.provider, prefs.configs)}</strong>
         <small>{copied || (card.cached ? '缓存' : '')}</small>
         <span class="grow"></span>
         {#if card.busy}<span class="spinner"></span>{/if}
@@ -96,6 +123,11 @@
         <div class="tools">
             {#if card.result}
                 <button
+                    title={saved ? '移出生词本' : '加入生词本'}
+                    aria-pressed={saved}
+                    onclick={favorite}><Star fill={saved ? 'currentColor' : 'none'} /></button
+                >
+                <button
                     title="朗读译文"
                     onclick={() => speak(card.result!, target, prefs.rate)}><Volume2 /></button
                 >
@@ -104,7 +136,7 @@
                     onclick={copy}
                     >{#if copied}<Check />{:else}<Copy />{/if}</button
                 >
-                {#if card.provider !== 'ecdict'}<button
+                {#if catalog[card.provider]?.group !== '词典'}<button
                         title="回译"
                         onclick={back}><Repeat2 /></button
                     >{/if}

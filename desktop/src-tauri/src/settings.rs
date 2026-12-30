@@ -10,6 +10,7 @@ pub async fn open_settings(app: AppHandle) -> Result<(), String> {
         return win.set_focus().map_err(|_| "无法聚焦设置".into());
     }
     WebviewWindowBuilder::new(&app, "settings", WebviewUrl::default())
+        .data_directory(crate::data_dir().join("WebView"))
         .title("Pot · 偏好设置")
         .inner_size(900., 650.)
         .min_inner_size(740., 500.)
@@ -34,11 +35,8 @@ fn register(app: &AppHandle, key: &str, index: usize) -> bool {
 }
 
 pub fn setup(app: &AppHandle) {
-    let saved = app
-        .path()
-        .app_config_dir()
+    let saved = std::fs::read(crate::data_dir().join("hotkeys.json"))
         .ok()
-        .and_then(|p| std::fs::read(p.join("hotkeys.json")).ok())
         .and_then(|data| serde_json::from_slice::<[String; 4]>(&data).ok())
         .unwrap_or_else(|| {
             [
@@ -76,10 +74,7 @@ pub async fn set_hotkey(
     if previous[index] == key {
         return Ok(());
     }
-    let dir = app
-        .path()
-        .app_config_dir()
-        .map_err(|_| "无法获取配置目录")?;
+    let dir = crate::data_dir();
     std::fs::create_dir_all(&dir).map_err(|_| "无法创建配置目录")?;
     if !register(&app, &key, index) {
         return Err("快捷键冲突或不受支持，原设置已保留".into());

@@ -15,19 +15,23 @@
         Check,
     } from '@lucide/svelte';
     import { languages, Reader, type Card, type Target, type Provider } from './reader';
-    import { chooseTarget, load, providers, reorder, remember, toggle, speak, guess } from './preferences';
+    import { chooseTarget, load, reorder, remember, toggle, speak, guess } from './preferences';
     import ServiceCard from './Card.svelte';
 
+    import { extract } from './services';
     const win = getCurrentWindow();
-    const sessions = new Map(
-        providers.map((p) => [
-            p,
-            new Reader(
+    const sessions = new Map<string, Reader>();
+    function session(p: string) {
+        let reader = sessions.get(p);
+        if (!reader) {
+            reader = new Reader(
                 (id) => invoke('begin_query', { id, provider: p }),
-                (id, req) => invoke('translate', { id, ...req })
-            ),
-        ])
-    );
+                async (id, req) => extract(p, await invoke<string>('translate', { id, ...req }))
+            );
+            sessions.set(p, reader);
+        }
+        return reader;
+    }
     let prefs = $state(load());
     let text = $state('');
     let source = $state<Target | 'auto'>('auto');
@@ -43,17 +47,20 @@
 
     function cancel() {
         clearTimeout(live);
-        for (const p of providers) if (cards[p]) sessions.get(p)!.cancel();
+        for (const p of Object.keys(cards)) sessions.get(p)?.cancel();
         cards = {};
         info = '';
     }
     function refresh() {
+        const before = prefs;
         prefs = load();
-        for (const p of providers)
-            if (!prefs.enabled.includes(p) && cards[p]) {
-                sessions.get(p)!.cancel();
+        for (const [p, reader] of sessions) {
+            if (!prefs.enabled.includes(p) || JSON.stringify(before.configs[p]) !== JSON.stringify(prefs.configs[p])) {
+                reader.cancel();
+                sessions.delete(p);
                 delete cards[p];
             }
+        }
     }
     function close(p: Provider) {
         toggle(prefs, p, false);
@@ -61,12 +68,12 @@
     }
     async function request(provider: Provider, original: string, from: Target | 'auto', to: Target, force = false) {
         cards[provider] = { provider, busy: true };
-        const model = provider === 'ollama' ? prefs.ollama : provider === 'openai' ? prefs.model : '';
+        const config = prefs.configs[provider] ?? {};
         try {
-            await sessions.get(provider)!.run(
-                [{ provider, text: original, source: from, target: to, model }],
+            await session(provider).run(
+                [{ provider, text: original, source: from, target: to, config }],
                 (card) => {
-                    cards[provider] = card;
+                    cards[provider] = { ...card, original };
                     if (card.result && prefs.history) {
                         try {
                             remember(original, card.result, provider);
@@ -306,6 +313,7 @@
         {#if info}<p class="error">{info}</p>{/if}
         {#each prefs.order.filter((p) => prefs.enabled.includes(p)) as p (p)}
             <ServiceCard
+                original={cards[p]?.original ?? text}
                 card={cards[p] ?? { provider: p }}
                 {prefs}
                 {target}

@@ -446,3 +446,87 @@ article {
     width: 74px;
     margin: 30px;
 }
+.settings .row h2 {
+    margin: 0;
+}
+.settings section .service {
+    min-height: 47px;
+    border-top: 1px solid var(--line);
+    border-radius: 0;
+}
+.soft {
+    background: var(--selected);
+    color: var(--accent);
+}
+.settings .filters {
+    justify-content: flex-start;
+    gap: 4px;
+    margin: 6px 0;
+}
+.directory {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(202px, 1fr));
+    gap: 8px;
+    margin: 9px 0;
+}
+.tile {
+    text-align: left;
+    padding: 10px 12px;
+    height: auto;
+    gap: 11px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+}
+.tile img,
+.pick img {
+    width: 23px;
+    height: 23px;
+    object-fit: contain;
+}
+.tile span {
+    flex: 1;
+    font-size: 14px;
+}
+.tile small {
+    display: block;
+    font-size: 12px;
+    margin-top: 2px;
+}
+.tile svg {
+    color: var(--accent);
+}
+.settings fieldset {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    margin: 8px 0;
+}
+.settings textarea {
+    width: 62%;
+    background: var(--body);
+    padding: 9px;
+    border-radius: 9px;
+    border: 0;
+    resize: vertical;
+}
+.settings p {
+    overflow-wrap: anywhere;
+}
+.pick,
+.card-head strong,
+.pick span {
+    min-width: 0;
+}
+.pick span,
+.card-head strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.card-head img {
+    object-fit: contain;
+}
+summary {
+    cursor: pointer;
+    font-weight: 600;
+}

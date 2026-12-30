@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Reader, destination } from '../src/reader.ts';
 
-const request = { source: 'auto', text: ' Hello\n', provider: 'bing', target: 'zh-Hans', model: '' };
+const request = { source: 'auto', text: ' Hello\n', provider: 'bing', target: 'zh-Hans', config: { model: '' } };
 const begin = async () => {};
 
 test('route by script with one-shot manual correction', () => {
@@ -28,8 +28,8 @@ test('preserve exact input and separate cache by language, model and provider', 
     await reader.run([request], (c) => assert.ok(c.cached));
     await reader.run([request], show, true);
     await reader.run([{ ...request, target: 'de' }], show);
-    await reader.run([{ ...request, provider: 'ollama', model: 'a' }], show);
-    await reader.run([{ ...request, provider: 'ollama', model: 'b' }], show);
+    await reader.run([{ ...request, provider: 'custom', config: { model: 'a' } }], show);
+    await reader.run([{ ...request, provider: 'custom', config: { model: 'b' } }], show);
     assert.equal(calls, 5);
 });
 
@@ -37,12 +37,12 @@ test('services start in parallel and a slow response cannot overwrite a new quer
     const pending = Promise.withResolvers();
     const cards = [];
     const reader = new Reader(begin, async (_, req) => {
-        if (req.provider === 'ollama') throw 'offline';
+        if (req.provider === 'custom') throw 'offline';
         return pending.promise;
     });
-    const first = reader.run([request, { ...request, provider: 'ollama' }], (c) => cards.push(c));
+    const first = reader.run([request, { ...request, provider: 'custom' }], (c) => cards.push(c));
     await new Promise((resolve) => setImmediate(resolve));
-    assert.deepEqual(cards, [{ provider: 'ollama', error: 'offline' }]);
+    assert.deepEqual(cards, [{ provider: 'custom', error: 'offline' }]);
     await reader.run([], () => {});
     pending.resolve('old');
     await first;
@@ -63,9 +63,9 @@ test('retrying one provider does not cancel a pending result in another session'
     const slow = Promise.withResolvers();
     const cards = [];
     const bing = new Reader(begin, async () => 'fast');
-    const ollama = new Reader(begin, async () => slow.promise);
+    const custom = new Reader(begin, async () => slow.promise);
     const collect = (card) => cards.push(card.result);
-    const pending = ollama.run([{ ...request, provider: 'ollama' }], collect);
+    const pending = custom.run([{ ...request, provider: 'custom' }], collect);
     await bing.run([request], collect, true);
     slow.resolve('slow');
     await pending;
@@ -87,9 +87,20 @@ test('disabling a busy instance ignores its late result', async () => {
 test('manual source language changes and API model changes bypass earlier results', async () => {
     let calls = 0;
     const reader = new Reader(begin, async () => String(++calls));
-    const base = { ...request, provider: 'openai', model: 'a' };
-    for (const req of [base, { ...base, source: 'ja' }, { ...base, model: 'b' }, base]) {
+    const base = { ...request, provider: 'openai', config: { model: 'a' } };
+    for (const req of [base, { ...base, source: 'ja' }, { ...base, config: { model: 'b' } }, base]) {
         await reader.run([req], () => {});
     }
     assert.equal(calls, 3);
+});
+
+test('very long responses are rendered but do not consume the entire reader cache', async () => {
+    let calls = 0;
+    const r = new Reader(begin, async () => {
+        calls++;
+        return 'x'.repeat(140000);
+    });
+    await r.run([request], (card) => assert.equal(card.result.length, 140000));
+    await r.run([request], (card) => assert.equal(card.cached, false));
+    assert.equal(calls, 2);
 });

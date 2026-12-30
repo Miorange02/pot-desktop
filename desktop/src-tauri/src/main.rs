@@ -101,6 +101,7 @@ fn deliver(app: AppHandle, generation: u32, text: serde_json::Value) {
         let _ = window.emit("selection-ready", ());
     } else {
         match WebviewWindowBuilder::new(&app, "reader", WebviewUrl::default())
+            .data_directory(data_dir().join("WebView"))
             .title("Pot")
             .disable_drag_drop_handler()
             .inner_size(374., 500.)
@@ -119,6 +120,25 @@ fn deliver(app: AppHandle, generation: u32, text: serde_json::Value) {
     }
 }
 
+fn data_dir() -> std::path::PathBuf {
+    std::env::current_exe()
+        .expect("Pot location")
+        .with_file_name("PotData")
+}
+fn profile_id() -> &'static str {
+    static PROFILE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    PROFILE.get_or_init(|| {
+        let file = data_dir().join("profile.id");
+        if let Ok(id) = std::fs::read_to_string(&file) {
+            if id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return id;
+            }
+        }
+        let id = pot_services::new_id();
+        std::fs::write(file, &id).expect("请将 Pot 解压至可写目录");
+        id
+    })
+}
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
@@ -134,12 +154,15 @@ fn main() {
             settings::hotkeys,
             settings::set_hotkey,
             account::account,
+            translate::test_service,
             translate::begin_query,
             translate::translate
         ])
         .setup(|app| {
+            std::fs::create_dir_all(data_dir())?;
+            profile_id();
             settings::setup(app.handle());
-            let flag = app.path().app_config_dir()?.join("setup-0.2");
+            let flag = data_dir().join("setup-0.3");
             if !flag.exists() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

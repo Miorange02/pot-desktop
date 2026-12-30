@@ -1,18 +1,6 @@
 import { destination, type Provider, type Target } from './reader';
 
-export const names = {
-    bing: '必应翻译',
-    openai: 'OpenAI',
-    chatgpt: 'ChatGPT · Codex',
-    google: '谷歌翻译',
-    ecdict: 'ECDICT 英汉词典',
-    ollama: 'Ollama',
-};
-export const providers = Object.keys(names) as Provider[];
-export function logo(p: Provider) {
-    if (p === 'ollama') return '/logo/ollama.png';
-    return '/logo/' + (p === 'chatgpt' ? 'openai' : p) + '.svg';
-}
+import { catalog, custom, type Config } from './services';
 export type Preferences = {
     enabled: Provider[];
     order: Provider[];
@@ -21,30 +9,41 @@ export type Preferences = {
     theme: 'system' | 'light' | 'dark';
     font: number;
     lines: number;
-    model: string;
-    ollama: string;
+    configs: Record<string, Config>;
     history: boolean;
     blur: boolean;
     live: boolean;
     rate: number;
 };
 export function load(): Preferences {
-    return {
-        enabled: localStorage.bing === 'false' ? [] : ['bing'],
-        order: providers,
+    const stored = JSON.parse(localStorage.getItem('preferences') || '{}');
+    const configs = stored.configs ?? {};
+    if (stored.model && !configs.openai) configs.openai = { model: stored.model };
+    const order = [...new Set<string>(stored.order ?? ['bing'])].filter(
+        (p) => Object.hasOwn(catalog, p) || (custom(p) && configs[p])
+    );
+    const enabled = order.filter((p) =>
+        (stored.enabled ?? (localStorage.bing === 'false' ? [] : ['bing'])).includes(p)
+    );
+    const defaults: Preferences = {
         first: 'zh-Hans',
         second: 'en',
         theme: 'system',
         font: 16,
         lines: 5,
-        model: 'gpt-4.1-mini',
-        ollama: localStorage.model || 'qwen2.5:3b',
         history: false,
         blur: true,
         live: false,
         rate: 1,
-        ...JSON.parse(localStorage.getItem('preferences') || '{}'),
+
+        enabled,
+        order,
+        configs,
     };
+    for (const k of ['first', 'second', 'theme', 'font', 'lines', 'history', 'blur', 'live', 'rate'] as const) {
+        if (typeof stored[k] === typeof defaults[k]) Object.assign(defaults, { [k]: stored[k] });
+    }
+    return defaults;
 }
 export function save(config: Preferences) {
     localStorage.setItem('preferences', JSON.stringify(config));
@@ -91,4 +90,18 @@ export function guess(text: string): Target {
     if (/[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(text)) return 'ja';
     if (/\p{Script=Hangul}/u.test(text)) return 'ko';
     return destination(text) === 'en' ? 'zh-Hans' : 'en';
+}
+
+export type Word = { text: string; result: string; provider: string; name: string; time: number };
+export function vocabulary(): Word[] {
+    return JSON.parse(localStorage.getItem('vocabulary') || '[]');
+}
+export function saveWords(words: Word[]) {
+    localStorage.setItem('vocabulary', JSON.stringify(words));
+}
+export function toggleWord(item: Word) {
+    const words = vocabulary();
+    const kept = words.filter((v) => v.text !== item.text || v.provider !== item.provider);
+    if (kept.length === words.length) kept.unshift(item);
+    saveWords(kept);
 }

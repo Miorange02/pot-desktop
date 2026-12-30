@@ -16,6 +16,7 @@ pub fn show(app: AppHandle, translate: bool) -> tauri::Result<()> {
         "capture",
         WebviewUrl::App(format!("index.html?mode={mode}").into()),
     )
+    .data_directory(crate::data_dir().join("WebView"))
     .transparent(true)
     .always_on_top(true)
     .skip_taskbar(true)

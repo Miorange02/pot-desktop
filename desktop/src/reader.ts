@@ -22,9 +22,22 @@ export const languages = {
     tr: '土耳其语',
 } as const;
 export type Target = keyof typeof languages;
-export type Provider = 'bing' | 'google' | 'openai' | 'chatgpt' | 'ecdict' | 'ollama';
-export type Request = { source: Target | 'auto'; provider: Provider; text: string; target: Target; model: string };
-export type Card = { busy?: boolean; provider: Provider; result?: string; error?: string; cached?: boolean };
+export type Provider = string;
+export type Request = {
+    source: Target | 'auto';
+    provider: Provider;
+    text: string;
+    target: Target;
+    config: import('./services').Config;
+};
+export type Card = {
+    original?: string;
+    busy?: boolean;
+    provider: Provider;
+    result?: string;
+    error?: string;
+    cached?: boolean;
+};
 
 // Choose a destination, never claim that we know the exact source language.
 export function destination(text: string, manual?: Target): Target {
@@ -38,7 +51,16 @@ export function destination(text: string, manual?: Target): Target {
 
 export class Reader {
     private cache = new Map<string, string>();
+    private cacheUnits = 0;
     private generation = 0;
+
+    private remove(key: string) {
+        const value = this.cache.get(key);
+        if (value !== undefined) {
+            this.cacheUnits -= key.length + value.length;
+            this.cache.delete(key);
+        }
+    }
     private begin: (id: number) => Promise<void>;
     private send: (id: number, req: Request) => Promise<string>;
 
@@ -59,17 +81,19 @@ export class Reader {
         if (id !== this.generation) return;
         await Promise.all(
             requests.map(async (req) => {
-                const { provider, text, target, model } = req;
+                const { provider, text, target, config } = req;
                 if (!text.trim()) return;
-                const key = JSON.stringify([provider, text, req.source, target, model]);
+                const key = JSON.stringify([provider, text, req.source, target, config]);
                 try {
                     const cached = refresh ? undefined : this.cache.get(key);
                     const result = cached ?? (await this.send(id, req));
                     if (id !== this.generation) return;
                     if (!result.trim()) throw new Error('服务未返回译文');
-                    this.cache.delete(key);
+                    this.remove(key);
                     this.cache.set(key, result);
-                    if (this.cache.size > 200) this.cache.delete(this.cache.keys().next().value!);
+                    this.cacheUnits += key.length + result.length;
+                    while (this.cache.size > 200 || this.cacheUnits > 128 * 1024)
+                        this.remove(this.cache.keys().next().value!);
                     render({ provider, result, cached: cached !== undefined });
                 } catch (error) {
                     if (id === this.generation) render({ provider, error: String(error) });

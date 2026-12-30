@@ -1,6 +1,6 @@
 # Pot · Windows 个人测试版
 
-当前重写版本位于 [desktop](desktop/README.md)。首次启动在独立的偏好设置窗口管理翻译服务。支持 Bing、Google、在线 ECDICT、OpenAI API、可选的 ChatGPT 授权组件和 Ollama。
+当前重写版本位于 [desktop](desktop/README.md)。首次启动在独立的偏好设置窗口管理翻译服务。便携版提供 29 个翻译与词典预设、自定义接口、生词本和独立卸载程序。
 
 [开发约定与验收计划](docs/Pot.md) · [新版运行和构建说明](desktop/README.md)
 

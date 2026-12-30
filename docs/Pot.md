@@ -74,7 +74,7 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 | 类别 | 需要支持 |
 |---|---|
 | 通用翻译 | Bing / Microsoft、Google、DeepL、百度、腾讯、有道、火山 |
-| AI | OpenAI 兼容接口、DeepSeek、通义千问、Gemini、Ollama |
+| AI | OpenAI 兼容接口、DeepSeek、通义千问、Gemini、Claude、智谱、Kimi、MiniMax |
 | 自定义 | 独立的自定义 HTTP 接口，支持非 OpenAI 协议 |
 | 词典与扩展 | 词典服务，Pot 与 Saladict 插件，具体词库另议 |
 
@@ -99,7 +99,7 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 
 - [Pot Bing](https://github.com/Miorange02/pot-desktop/blob/ae153d74bea56cd5e187322da79badc4e2c273af/src/services/translate/bing/index.jsx)先取令牌再请求译文。[Saladict Bing](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/bing/index.jsx)用一次 Edge 翻译请求，只传目标，让服务端识别来源，忽略手选来源。[Saladict 默认检测](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/utils/lang_detect.js#L293)仍选百度。Pot 应消除这个前置请求，验证服务是否可用及是否允许该用途。
 - [Google](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/google/index.jsx)使用网页接口。[DeepL](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepl/index.jsx)区分网页、带密钥 API 和自定义 DeepLX。免用户填密钥的网页接口可能变更或限流。开箱即用是目标，不能保证永久免费。不能把第三方应用凭据打包进 Pot。
-- [DeepSeek 云配置](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepseek_cloud/Config.jsx)指向应用后台，[通用请求](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/openai_compatible.js)经[会话客户端](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/lib/auth-client.ts)携带登录 Cookie。免自备密钥不代表脱离后台仍可免费使用。Pot 提供用户自己的 AI 接口或 Ollama，不接入沙拉账号体系。
+- [DeepSeek 云配置](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepseek_cloud/Config.jsx)指向应用后台，[通用请求](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/openai_compatible.js)经[会话客户端](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/lib/auth-client.ts)携带登录 Cookie。免自备密钥不代表脱离后台仍可免费使用。Pot 提供用户自己的 AI 接口，不接入沙拉账号体系。
 - [Saladict 的 ECDICT](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/ecdict/index.jsx)实际访问 Pot 的在线服务。离线查词要单独验证本地词库和授权。
 
 ### 密钥
@@ -136,6 +136,10 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 4. 完成设置、历史、收藏和上游交互对照。检查关闭服务、折叠、重开、连续查询、离线断网和密钥不落入配置。
 5. macOS、Linux 适配与打包。稳定后评估可选迁移。Q12 等后置事项不阻塞阅读主流程。
 
-**0.2.0 Windows 测试版**　见 [Pot 运行说明](../desktop/README.md)。沿用原版 Pot 名称，首次显示独立偏好设置窗。新装仅启用 Bing，用户可选 OpenAI API Key、ChatGPT 浏览器授权、谷歌翻译、在线 ECDICT 和 Ollama。ChatGPT 登录使用可选的官方 Codex 组件和单独登录目录，限测试。组件体积单独统计。无 Pot 账号。
+## 0.3.0 Windows 便携版
 
-原文和结果操作按 Saladict 桌面版布局实现，服务可拖动排序、折叠或持续停用。默认五行，设置可选四行。快捷键支持改绑，截图取字只在本机调用 Windows OCR，截图翻译发送识别文字。历史记录在测试版暂用 WebView 本地存储，需手动开启。旧版插件、其余引擎、流式 AI、Anki、独立词库和其他平台仍待实现。下次讨论 Q18、Q35–38 和 Q46。
+只维护轻量版，取消大体积浏览器授权组件和本地 Ollama 预设。保留单独 Tauri 设置窗口、快捷键、OCR、历史记录和卡片交互。增加星标收藏与隐藏释义复习。服务实例按需创建，每个实例的查询缓存同时限制条数和字符数。
+
+以 [Saladict 桌面翻译注册表](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/index.jsx) 为准，30 项去掉 Ollama，余下 29 项保留标识，见[服务清单](../desktop/src-tauri/services/catalog.json)。其中 9 个无需密钥。云端预设改为直连供应商，OpenAI、Gemini 以原生及兼容协议区分，GLM 以国内与国际站区分。支持多个自定义实例。网页入口与签名接口的可用性需要实际网络和账号复核。清单范围仅为翻译与词典。
+
+便携包只随附平台加载器、小型原生卸载程序及文档。数据目录为 PotData，凭据按配置标识隔离，换机重填。卸载仅清理本份程序和用户明确选择的数据。旧版配置迁移、插件兼容、AI 流式输出、Anki 和跨平台支持后续推进。详见[运行说明](../desktop/README.md)。

@@ -23,7 +23,12 @@ with sync_playwright() as p:
  commands.push(cmd); if(cmd==='capture')window.region=args.rect;
  if(cmd==='take_selection')return {text:'Hello World',translate:!location.hash};
  if(cmd==='hotkeys')return ['Alt+Q','Alt+W','Alt+E','Alt+R'];
- if(cmd==='account')return {installed:true,saved:args.action==='save',logged:args.action==='login'};
+ if(cmd==='account')return null;
+ if(cmd==='test_service'){
+   if(args.provider==='bing_dict')return '<div class="qdef"><li>n. 问候</li></div>';
+   if(args.provider==='cambridge_dict')return '<div class="def-block"><span class="def">greeting</span><div class="def-body"><span class="trans">你好</span></div></div>';
+   return '你好';
+ }
  if(cmd==='translate'){
     calls.push(args);
     if(args.provider==='openai')return '你好，世界';
@@ -47,13 +52,30 @@ with sync_playwright() as p:
     reader.get_by_title("偏好设置").click()
     assert "open_settings" in reader.evaluate("commands")
     cfg = openpage("settings", 900, 650)
-    cfg.get_by_text("验证并启用").wait_for()
-
+    cfg.get_by_text("添加内置服务").click()
+    assert cfg.locator(".tile").count() == 29
+    cfg.get_by_text("免密钥", exact=True).first.click()
+    assert cfg.locator(".tile").count() == 9
+    cfg.get_by_text("词典", exact=True).click()
+    assert cfg.locator(".tile").count() == 3
+    for name, expected in [("剑桥词典", "greeting 你好"), ("必应词典", "n. 问候")]:
+        cfg.locator(".tile").filter(has_text=name).click()
+        cfg.get_by_text("测试连接").click()
+        cfg.get_by_text(expected, exact=False).wait_for()
+        cfg.get_by_title("返回", exact=True).click()
+    cfg.get_by_text("全部", exact=True).click()
+    cfg.get_by_placeholder("搜索服务").fill("OpenAI")
+    cfg.get_by_text("OpenAI Responses").click()
     cfg.locator("[type=password]").fill("dummy-test-only")
-    cfg.get_by_text("验证并启用").click()
-    cfg.get_by_text("已验证模型", exact=False).wait_for()
+    cfg.get_by_text("测试连接").click()
+    cfg.get_by_text("测试成功", exact=False).wait_for()
+    cfg.get_by_text("保存并启用").click()
+    cfg.get_by_label("启用OpenAI Responses").wait_for()
     assert "dummy-test-only" not in cfg.evaluate("JSON.stringify(localStorage)")
-    cfg.get_by_label("启用谷歌翻译").check()
+    cfg.get_by_text("谷歌翻译", exact=True).click()
+    cfg.get_by_text("保存并启用").click()
+    cfg.get_by_label("启用谷歌翻译").wait_for()
+    reader.locator("[aria-label=google]").wait_for()
     reader.get_by_text("翻译", exact=True).click()
     reader.get_by_text("展开全文").wait_for()
 
@@ -65,10 +87,35 @@ with sync_playwright() as p:
     cfg.wait_for_function(
         '!document.querySelector("[aria-label=启用谷歌翻译]").checked'
     )
-    cfg.get_by_text("登录 ChatGPT", exact=True).click()
-    cfg.get_by_text("使用 ChatGPT 登录").click()
-    cfg.get_by_text("退出 ChatGPT").wait_for()
-    cfg.get_by_text("退出 ChatGPT").click()
+    cfg.get_by_text("自定义服务", exact=True).click()
+    cfg.get_by_label("接口类型").select_option("json")
+    cfg.get_by_label("名称", exact=True).fill("JSON")
+    cfg.get_by_label("完整接口地址").fill("https://example.org/translate")
+    cfg.get_by_label("JSON 请求体").fill("{invalid")
+    cfg.get_by_text("保存并启用").click()
+    cfg.get_by_role("alert").wait_for()
+    cfg.get_by_title("返回", exact=True).click()
+    cfg.get_by_text("自定义服务", exact=True).click()
+    cfg.get_by_label("名称", exact=True).fill("One")
+    cfg.get_by_label("完整接口地址").fill("https://example.org/v1/chat/completions")
+    cfg.get_by_label("模型", exact=True).fill("test-model")
+    cfg.get_by_text("保存并启用").click()
+    reader.get_by_text("One", exact=True).wait_for()
+    reader.get_by_text("翻译", exact=True).click()
+    reader.wait_for_function("calls.some(c=>c.config.model==='test-model')")
+    cfg.get_by_text("One", exact=True).click()
+    cfg.get_by_text("移除服务", exact=True).click()
+    cfg.get_by_text("确认移除").click()
+    reader.get_by_text("One", exact=True).wait_for(state="detached")
+    reader.locator("[aria-label=bing]").get_by_title("加入生词本").click()
+    cfg.get_by_text("生词本", exact=True).first.click()
+    cfg.get_by_text("Hello World", exact=True).wait_for()
+    cfg.get_by_text("隐藏释义", exact=True).click()
+    assert not cfg.locator("details p").is_visible()
+    cfg.locator("summary").click()
+    assert cfg.locator("details p").is_visible()
+    cfg.get_by_title("移出生词本").click()
+    reader.locator("[aria-label=bing]").get_by_title("加入生词本").wait_for()
     cfg.get_by_text("常规设置", exact=True).first.click()
     cfg.get_by_text("在本机保存翻译历史").click()
     cfg.get_by_text("历史记录", exact=True).first.click()
