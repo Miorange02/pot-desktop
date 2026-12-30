@@ -1,6 +1,6 @@
-# Mio 开发约定与待决问题
+# Pot 开发约定与待决问题
 
-Mio 是暂定名。目标是在阅读中用一次快捷键看懂一句话、记住一个词，然后回到原文。优先考虑弹窗速度、结果易读、少打扰、低常驻开销。只供个人使用，无应用账号、广告、积分、遥测或自营翻译后台。
+用户已确认沿用 Pot 名称与图标。内部标识保留，避免覆盖上游配置。目标是在阅读中用一次快捷键看懂一句话、记住一个词，然后回到原文。优先考虑弹窗速度、结果易读、少打扰、低常驻开销。只供个人使用，无应用账号、广告、积分、遥测或自营翻译后台。
 
 文档基于 66 题访谈及后续修订。**已定**表示产品要求，**建议**表示待验证的设计，**待定**表示尚需讨论。本文不代表功能已经实现。后续修订优先于首轮建议。
 
@@ -8,7 +8,7 @@ Mio 是暂定名。目标是在阅读中用一次快捷键看懂一句话、记�
 
 **已定**　默认第一目标为简体中文，第二目标为英语，两者可改。外语译中，中文译英。中外文混排、PDF 断行、排版、标识符的处理交给服务方。传给服务的原文保持原样。手动指定翻译方向优先。一次快捷键不应额外把原文发给另一家做语种检测。
 
-**Q21 已定**　分开处理两个问题。服务通常能识别来源语言，但 Bing 等接口在发请求前就要求给出目标语言。Mio 只需判断是否切换到第二目标，不必在本地准确分辨英语、法语、德语等所有语种。
+**Q21 已定**　分开处理两个问题。服务通常能识别来源语言，但 Bing 等接口在发请求前就要求给出目标语言。Pot 只需判断是否切换到第二目标，不必在本地准确分辨英语、法语、德语等所有语种。
 
 1. 手动选定方向时直接采用。检查服务能力，不能强制源语言的服务要明确提示，不能假装支持。
 2. 自动模式下，默认中英方向先看 Unicode 文字类别。只读扫描，不改变原文。含假名、谚文且上下文明确时优先判作外语。纯汉字含繁体先按中文处理。拉丁、希腊、西里尔、阿拉伯等文字无需互相区分，统一向中文翻译。
@@ -38,7 +38,7 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 
 这些布尔值只能说明存在某类文字。它们不能证明整句话属于哪种语言。上例为讨论用特征，非最终路由实现。上线前测试 WebView2、WKWebView 和 WebKitGTK 的 Unicode 属性支持。若未来要在 Rust 内独立判断，可采用 Unicode Script 轻量表，无需引入语言模型。
 
-**已定**　中日同形词默认按中文处理，误判时手动切换目标语言，本次查询有效。AI 与传统翻译共用方向。无独立模型、额外检测或自动重发。见 [原型实现](../mio/src/reader.ts)。
+**已定**　中日同形词默认按中文处理，误判时手动切换目标语言，本次查询有效。AI 与传统翻译共用方向。无独立模型、额外检测或自动重发。见 [原型实现](../desktop/src/reader.ts)。
 
 **语言清单**　简中、繁中、英、日、韩、法、德、西、意、葡、俄、荷兰、波兰、乌克兰、越南、泰、印尼、马来、阿拉伯、印地、土耳其。每个适配器声明其实际支持的源、目标及自动识别能力。界面语言仅简中、英文。
 
@@ -47,7 +47,7 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 - **已定**　在 Miorange02/pot-desktop 的独立分支 mio-rewrite 开发。master 和 personal 保持原样。分支起点为 personal 的 ae153d7，原有代码仍在，后续逐步替换。新程序使用独立应用标识、设置目录和数据库。旧配置与历史的一次性导入后置。
 - Windows 10/11 优先开发验收，macOS、Linux 共用核心。取词、全局快捷键、屏幕捕获、OCR、发音、系统凭据分别适配。验证 macOS 权限和 Linux Wayland 桌面差异，遇到不支持的功能明确降级。
 - 采用 Rust、Tauri 2、Svelte 5、TypeScript，避免大型 UI 库。先用原型测窗口开销。保留托盘，开机自启可选且默认关。短期复用窗口，默认闲置 3 分钟释放，置顶或正在交互时不释放。
-- 允许复用 Pot 与 Saladict 的成熟实现，保留来源、版权声明和 GPL-3.0 许可。移植前单独核查第三方资源、词库、图标、插件及分发条款。应用名与图标独立。
+- 允许复用 Pot 与 Saladict 的成熟实现，保留来源、版权声明和 GPL-3.0 许可。移植前单独核查第三方资源、词库、图标、插件及分发条款。Windows 程序名为 pot.exe。
 - Windows 支持安装版与便携版。手动检查本 fork 的 GitHub Releases，禁止从上游更新覆盖。GitHub Actions 仅手动或发布时打包，分别验证平台产物。无后台自动更新、剪贴板轮询和外部 HTTP 监听服务。
 - 设置覆盖常规、快捷键、翻译服务、外观、OCR 与发音、数据与隐私，插件入口放到服务管理。界面以 Saladict 为准。配置支持本地导入导出，默认排除密钥和历史，无云同步。
 
@@ -97,9 +97,9 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 
 ### 免密钥与免费
 
-- [Pot Bing](https://github.com/Miorange02/pot-desktop/blob/ae153d74bea56cd5e187322da79badc4e2c273af/src/services/translate/bing/index.jsx)先取令牌再请求译文。[Saladict Bing](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/bing/index.jsx)用一次 Edge 翻译请求，只传目标，让服务端识别来源，忽略手选来源。[Saladict 默认检测](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/utils/lang_detect.js#L293)仍选百度。Mio 应消除这个前置请求，验证服务是否可用及是否允许该用途。
-- [Google](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/google/index.jsx)使用网页接口。[DeepL](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepl/index.jsx)区分网页、带密钥 API 和自定义 DeepLX。免用户填密钥的网页接口可能变更或限流。开箱即用是目标，不能保证永久免费。不能把第三方应用凭据打包进 Mio。
-- [DeepSeek 云配置](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepseek_cloud/Config.jsx)指向应用后台，[通用请求](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/openai_compatible.js)经[会话客户端](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/lib/auth-client.ts)携带登录 Cookie。免自备密钥不代表脱离后台仍可免费使用。Mio 提供用户自己的 AI 接口或 Ollama，不接入沙拉账号体系。
+- [Pot Bing](https://github.com/Miorange02/pot-desktop/blob/ae153d74bea56cd5e187322da79badc4e2c273af/src/services/translate/bing/index.jsx)先取令牌再请求译文。[Saladict Bing](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/bing/index.jsx)用一次 Edge 翻译请求，只传目标，让服务端识别来源，忽略手选来源。[Saladict 默认检测](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/utils/lang_detect.js#L293)仍选百度。Pot 应消除这个前置请求，验证服务是否可用及是否允许该用途。
+- [Google](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/google/index.jsx)使用网页接口。[DeepL](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepl/index.jsx)区分网页、带密钥 API 和自定义 DeepLX。免用户填密钥的网页接口可能变更或限流。开箱即用是目标，不能保证永久免费。不能把第三方应用凭据打包进 Pot。
+- [DeepSeek 云配置](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/deepseek_cloud/Config.jsx)指向应用后台，[通用请求](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/openai_compatible.js)经[会话客户端](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/lib/auth-client.ts)携带登录 Cookie。免自备密钥不代表脱离后台仍可免费使用。Pot 提供用户自己的 AI 接口或 Ollama，不接入沙拉账号体系。
 - [Saladict 的 ECDICT](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/ecdict/index.jsx)实际访问 Pot 的在线服务。离线查词要单独验证本地词库和授权。
 
 ### 密钥
@@ -136,6 +136,6 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 4. 完成设置、历史、收藏和上游交互对照。检查关闭服务、折叠、重开、连续查询、离线断网和密钥不落入配置。
 5. macOS、Linux 适配与打包。稳定后评估可选迁移。Q12 等后置事项不阻塞阅读主流程。
 
-**首个原型**　已开始 Windows 主流程开发，见 [Mio 运行说明](../mio/README.md)。暂定首次只启用 Bing，可选 Ollama。两者均启用时默认并行。原型保留标题栏的完全折叠，正文超过 5 行提供单独的展开入口。关闭服务暂按持续停用处理。上述可调整。
+**0.2.0 Windows 测试版**　见 [Pot 运行说明](../desktop/README.md)。沿用原版 Pot 名称，首次显示独立偏好设置窗。新装仅启用 Bing，用户可选 OpenAI API Key、ChatGPT 浏览器授权、谷歌翻译、在线 ECDICT 和 Ollama。ChatGPT 登录使用可选的官方 Codex 组件和单独登录目录，限测试。组件体积单独统计。无 Pot 账号。
 
-**讨论顺序**　下一轮为 Q18 + Q35–38 + Q46，再确认首次启用列表、关闭服务的持续范围、4/5 行、凭据保存、插件权限和自定义 HTTP 能力。
+原文和结果操作按 Saladict 桌面版布局实现，服务可拖动排序、折叠或持续停用。默认五行，设置可选四行。快捷键支持改绑，截图取字只在本机调用 Windows OCR，截图翻译发送识别文字。历史记录在测试版暂用 WebView 本地存储，需手动开启。旧版插件、其余引擎、流式 AI、Anki、独立词库和其他平台仍待实现。下次讨论 Q18、Q35–38 和 Q46。

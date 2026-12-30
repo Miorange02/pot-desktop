@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Reader, destination } from '../src/reader.ts';
 
-const request = { text: ' Hello\n', provider: 'bing', target: 'zh-Hans', model: '' };
+const request = { source: 'auto', text: ' Hello\n', provider: 'bing', target: 'zh-Hans', model: '' };
 const begin = async () => {};
 
 test('route by script with one-shot manual correction', () => {
@@ -82,4 +82,14 @@ test('disabling a busy instance ignores its late result', async () => {
     slow.resolve('old');
     await pending;
     assert.equal(cards.length, 0);
+});
+
+test('manual source language changes and API model changes bypass earlier results', async () => {
+    let calls = 0;
+    const reader = new Reader(begin, async () => String(++calls));
+    const base = { ...request, provider: 'openai', model: 'a' };
+    for (const req of [base, { ...base, source: 'ja' }, { ...base, model: 'b' }, base]) {
+        await reader.run([req], () => {});
+    }
+    assert.equal(calls, 3);
 });

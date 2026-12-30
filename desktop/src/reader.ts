@@ -22,9 +22,9 @@ export const languages = {
     tr: '土耳其语',
 } as const;
 export type Target = keyof typeof languages;
-export type Provider = 'bing' | 'ollama';
-export type Request = { provider: Provider; text: string; target: Target; model: string };
-export type Card = { provider: Provider; result?: string; error?: string; cached?: boolean };
+export type Provider = 'bing' | 'google' | 'openai' | 'chatgpt' | 'ecdict' | 'ollama';
+export type Request = { source: Target | 'auto'; provider: Provider; text: string; target: Target; model: string };
+export type Card = { busy?: boolean; provider: Provider; result?: string; error?: string; cached?: boolean };
 
 // Choose a destination, never claim that we know the exact source language.
 export function destination(text: string, manual?: Target): Target {
@@ -61,7 +61,7 @@ export class Reader {
             requests.map(async (req) => {
                 const { provider, text, target, model } = req;
                 if (!text.trim()) return;
-                const key = JSON.stringify([provider, text, target, model]);
+                const key = JSON.stringify([provider, text, req.source, target, model]);
                 try {
                     const cached = refresh ? undefined : this.cache.get(key);
                     const result = cached ?? (await this.send(id, req));

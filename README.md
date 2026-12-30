@@ -1,3 +1,13 @@
+# Pot · Windows 个人测试版
+
+当前重写版本位于 [desktop](desktop/README.md)。首次启动在独立的偏好设置窗口管理翻译服务。支持 Bing、Google、在线 ECDICT、OpenAI API、可选的 ChatGPT 授权组件和 Ollama。
+
+[开发约定与验收计划](docs/Pot.md) · [新版运行和构建说明](desktop/README.md)
+
+---
+
+以下是仓库根目录旧版参考工程的文档。其安装链接和构建命令不适用于 desktop 目录。
+
 ## Pot 个人版
 
 基于 Pot，参考[沙拉翻译](https://github.com/allentown521/saladict)的多引擎设计。无需应用账号，保留划词、截图 OCR、快捷键、历史记录和插件。下方为上游文档，安装链接指向上游发行版。
