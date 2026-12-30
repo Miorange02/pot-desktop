@@ -24,6 +24,8 @@ with sync_playwright() as p:
  if(cmd==='take_selection')return {text:'Hello World',translate:!location.hash};
  if(cmd==='hotkeys')return ['Alt+Q','Alt+W','Alt+E','Alt+R'];
  if(cmd==='account')return null;
+ if(cmd==='export_data'){window.savedFile=args;return "PotExports/test."+args.kind;}
+ if(cmd==='restore_hotkeys')return null;
  if(cmd==='test_service'){
    if(args.provider==='bing_dict')return '<div class="qdef"><li>n. 问候</li></div>';
    if(args.provider==='cambridge_dict')return '<div class="def-block"><span class="def">greeting</span><div class="def-body"><span class="trans">你好</span></div></div>';
@@ -31,7 +33,14 @@ with sync_playwright() as p:
  }
  if(cmd==='translate'){
     calls.push(args);
-    if(args.provider==='openai')return '你好，世界';
+    if(args.provider==='openai'){
+        if(args.config.stream && args.text==='Hello World' && !window.firstStream){
+            window.firstStream=true;
+            args.progress.onmessage('你好，');
+            await new Promise(resolve=>window.finishStream=resolve);
+        }
+        return '你好，世界';
+    }
     if(args.provider==='google')throw Array(8).fill('error').join('\\n');
     return '你好世界';
  }
@@ -77,6 +86,10 @@ with sync_playwright() as p:
     cfg.get_by_label("启用谷歌翻译").wait_for()
     reader.locator("[aria-label=google]").wait_for()
     reader.get_by_text("翻译", exact=True).click()
+    reader.get_by_text("你好，", exact=True).wait_for()
+    assert not reader.locator("[aria-label=openai]").get_by_title("加入生词本").count()
+    reader.evaluate("finishStream()")
+    reader.get_by_text("你好，世界", exact=True).wait_for()
     reader.get_by_text("展开全文").wait_for()
 
     reader.get_by_text("展开全文").click()
@@ -114,9 +127,23 @@ with sync_playwright() as p:
     assert not cfg.locator("details p").is_visible()
     cfg.locator("summary").click()
     assert cfg.locator("details p").is_visible()
+    cfg.get_by_text("导出 CSV").click()
+    assert "Hello World" in cfg.evaluate("savedFile.content")
+    cfg.get_by_text("导出 Anki").click()
+    assert "#separator:tab" in cfg.evaluate("savedFile.content")
     cfg.get_by_title("移出生词本").click()
     reader.locator("[aria-label=bing]").get_by_title("加入生词本").wait_for()
     cfg.get_by_text("常规设置", exact=True).first.click()
+    cfg.get_by_text("导出配置", exact=True).click()
+    payload = cfg.evaluate("savedFile.content")
+    assert "dummy-test-only" not in payload and "Hello World" not in payload
+    cfg.locator("input[type=file]").set_input_files(
+        {"name": "pot.json", "mimeType": "application/json", "buffer": payload.encode()}
+    )
+    cfg.get_by_text("同时恢复快捷键").click()
+    cfg.get_by_text("确认导入").click()
+    cfg.get_by_text("配置已导入", exact=False).wait_for()
+    assert "restore_hotkeys" in cfg.evaluate("commands")
     cfg.get_by_text("在本机保存翻译历史").click()
     cfg.get_by_text("历史记录", exact=True).first.click()
     reader.locator("textarea").fill("second")

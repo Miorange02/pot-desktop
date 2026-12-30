@@ -1,4 +1,4 @@
-import directory from '../src-tauri/services/catalog.json';
+import directory from '../src-tauri/services/catalog.json' with { type: 'json' };
 export type Config = {
     name?: string;
     model?: string;
@@ -6,6 +6,7 @@ export type Config = {
     prompt?: string;
     protocol?: string;
     hasKey?: boolean;
+    stream?: boolean;
     app?: string;
     domain?: string;
     body?: string;
@@ -41,7 +42,8 @@ export function defaults(p: string): Config {
             pointer: '/translatedText',
             auth: 'bearer',
         };
-    if (spec?.model) return { model: spec.model };
+    if (spec?.model)
+        return { model: spec.model, stream: ['chat', 'claude', 'responses'].includes(spec.protocol || '') };
     if (p === 'lingva') return { url: spec.url };
     if (p === 'baidu_field') return { domain: 'it' };
     return {};

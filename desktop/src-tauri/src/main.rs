@@ -153,6 +153,8 @@ fn main() {
             settings::open_settings,
             settings::hotkeys,
             settings::set_hotkey,
+            settings::export_data,
+            settings::restore_hotkeys,
             account::account,
             translate::test_service,
             translate::begin_query,

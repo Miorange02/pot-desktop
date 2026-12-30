@@ -62,9 +62,12 @@ export class Reader {
         }
     }
     private begin: (id: number) => Promise<void>;
-    private send: (id: number, req: Request) => Promise<string>;
+    private send: (id: number, req: Request, progress: (delta: string) => void) => Promise<string>;
 
-    constructor(begin: (id: number) => Promise<void>, send: (id: number, req: Request) => Promise<string>) {
+    constructor(
+        begin: (id: number) => Promise<void>,
+        send: (id: number, req: Request, progress: (delta: string) => void) => Promise<string>
+    ) {
         this.begin = begin;
         this.send = send;
     }
@@ -84,9 +87,17 @@ export class Reader {
                 const { provider, text, target, config } = req;
                 if (!text.trim()) return;
                 const key = JSON.stringify([provider, text, req.source, target, config]);
+                let done = false;
+                let partial = '';
                 try {
                     const cached = refresh ? undefined : this.cache.get(key);
-                    const result = cached ?? (await this.send(id, req));
+                    const result =
+                        cached ??
+                        (await this.send(id, req, (delta) => {
+                            if (done || id !== this.generation) return;
+                            partial += delta;
+                            render({ provider, busy: true, result: partial });
+                        }));
                     if (id !== this.generation) return;
                     if (!result.trim()) throw new Error('服务未返回译文');
                     this.remove(key);
@@ -97,6 +108,8 @@ export class Reader {
                     render({ provider, result, cached: cached !== undefined });
                 } catch (error) {
                     if (id === this.generation) render({ provider, error: String(error) });
+                } finally {
+                    done = true;
                 }
             })
         );

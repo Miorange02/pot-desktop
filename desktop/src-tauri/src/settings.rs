@@ -91,3 +91,103 @@ pub async fn set_hotkey(
     *state.0.lock().unwrap() = next;
     Ok(())
 }
+
+#[tauri::command]
+pub async fn export_data(
+    window: tauri::WebviewWindow,
+    kind: String,
+    content: String,
+) -> Result<String, String> {
+    use std::{
+        fs,
+        io::Write,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+    if window.label() != "settings" {
+        return Err("请从偏好设置导出".into());
+    }
+    let (stem, ext) = match kind.as_str() {
+        "settings" => ("Pot-Settings", "json"),
+        "csv" => ("Pot-Words", "csv"),
+        "anki" => ("Pot-Anki", "txt"),
+        _ => return Err("不支持的导出格式".into()),
+    };
+    let dir = crate::data_dir().with_file_name("PotExports");
+    fs::create_dir_all(&dir).map_err(|_| "无法创建 PotExports 导出目录")?;
+    let stamp = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    let path = dir.join(format!("{stem}-{stamp}.{ext}"));
+    let mut file = fs::File::create_new(&path).map_err(|_| "无法创建导出文件，请检查目录权限")?;
+    if file
+        .write_all(content.as_bytes())
+        .and_then(|_| file.sync_all())
+        .is_err()
+    {
+        drop(file);
+        let _ = fs::remove_file(path);
+        return Err("写入失败，请检查磁盘剩余空间".into());
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+pub async fn restore_hotkeys(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    next: [String; 4],
+    state: tauri::State<'_, Hotkeys>,
+) -> Result<(), String> {
+    if window.label() != "settings"
+        || next
+            .iter()
+            .enumerate()
+            .any(|(i, k)| !k.contains('+') || k.len() > 60 || next[..i].contains(k))
+    {
+        return Err("备份中的快捷键无效或重复".into());
+    }
+    let mut active = state.0.lock().unwrap();
+    let previous = active.clone();
+    if next == previous {
+        return Ok(());
+    }
+    let changed: Vec<_> = (0..4).filter(|&i| previous[i] != next[i]).collect();
+    // Release changed bindings together so a backup can swap two existing hotkeys.
+    let mut released = Vec::new();
+    let mut registered = Vec::new();
+    let result = (|| {
+        for &i in &changed {
+            if !previous[i].is_empty() {
+                app.global_shortcut()
+                    .unregister(previous[i].as_str())
+                    .map_err(|_| "无法解除原快捷键")?;
+                released.push(i);
+            }
+        }
+        for &i in &changed {
+            if !register(&app, &next[i], i) {
+                return Err("快捷键冲突，无法导入");
+            }
+            registered.push(i);
+        }
+        std::fs::write(
+            crate::data_dir().join("hotkeys.json"),
+            serde_json::to_vec(&next).unwrap(),
+        )
+        .map_err(|_| "无法保存快捷键")
+    })();
+    if let Err(error) = result {
+        for i in registered {
+            let _ = app.global_shortcut().unregister(next[i].as_str());
+        }
+        for i in released {
+            if !register(&app, &previous[i], i) {
+                active[i].clear();
+            }
+        }
+        return Err(error.into());
+    }
+    *active = next;
+    Ok(())
+}

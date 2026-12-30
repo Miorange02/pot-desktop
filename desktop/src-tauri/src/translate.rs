@@ -1,6 +1,7 @@
 use reqwest::Client;
 use serde_json::Value;
 use std::{collections::HashMap, sync::Mutex, time::Duration};
+use tauri::ipc::Channel;
 use tokio::sync::watch;
 pub struct Services {
     pub client: Client,
@@ -45,6 +46,7 @@ async fn run(
     text: &str,
     source: &str,
     target: &str,
+    progress: Option<&Channel<String>>,
 ) -> Result<String, String> {
     let req = pot_services::build(client, id, c, key, text, source, target)?;
     let mut response = req
@@ -66,12 +68,33 @@ async fn run(
     if !response.status().is_success() {
         return Err(format!("请求失败 · HTTP {}", response.status().as_u16()));
     }
+    let streaming = response
+        .headers()
+        .get("content-type")
+        .and_then(|t| t.to_str().ok())
+        .is_some_and(|v| v.starts_with("text/event-stream"));
+    let mut stream = pot_services::TranslationStream::default();
+    let mut total = 0;
     let mut bytes = vec![];
     while let Some(part) = response.chunk().await.map_err(|_| "服务响应异常")? {
-        if bytes.len() + part.len() > 2 * 1024 * 1024 {
+        total += part.len();
+        if total > 2 * 1024 * 1024 {
             return Err("服务响应过大".into());
         }
-        bytes.extend_from_slice(&part)
+        if streaming {
+            let delta = stream.push(&part)?;
+            if let Some(channel) = progress.filter(|_| !delta.is_empty()) {
+                channel.send(delta.to_owned()).map_err(|_| "窗口已关闭")?;
+            }
+            if stream.done() {
+                break;
+            }
+        } else {
+            bytes.extend_from_slice(&part)
+        }
+    }
+    if streaming {
+        return stream.finish();
     }
     if html {
         return String::from_utf8(bytes).map_err(|_| "词典编码异常".into());
@@ -106,6 +129,7 @@ pub async fn test_service(
             "hello",
             "auto",
             "zh-Hans",
+            None,
         ),
     )
     .await
@@ -118,6 +142,7 @@ pub async fn translate(
     text: String,
     source: String,
     target: String,
+    progress: Channel<String>,
     config: Value,
     state: tauri::State<'_, Services>,
 ) -> Result<String, String> {
@@ -139,6 +164,6 @@ pub async fn translate(
     };
     tokio::select! {
         _=current.changed()=>Err("已取消".into()),
-        result=tokio::time::timeout(Duration::from_secs(seconds),run(&state.client,&provider,&config,&key,&text,&source,&target))=>result.map_err(|_|"请求超时，请重试")?,
+        result=tokio::time::timeout(Duration::from_secs(seconds),run(&state.client,&provider,&config,&key,&text,&source,&target,Some(&progress)))=>result.map_err(|_|"请求超时，请重试")?,
     }
 }

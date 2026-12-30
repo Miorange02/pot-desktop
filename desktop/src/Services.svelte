@@ -317,6 +317,14 @@
                     <p>密钥仅存于当前电脑的 Windows 凭据管理器。</p>
                 {/if}
                 {#if ai}
+                    {#if ['chat', 'responses', 'claude'].includes(spec?.protocol || draft.protocol || '')}
+                        <label
+                            >流式显示译文<input
+                                type="checkbox"
+                                bind:checked={draft.stream}
+                            /></label
+                        >
+                    {/if}
                     <label
                         >翻译提示词<textarea
                             rows="3"

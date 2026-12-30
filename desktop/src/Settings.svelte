@@ -16,6 +16,7 @@
         Trash2,
         Search,
     } from '@lucide/svelte';
+    import { backup, parseBackup, mergeBackup, csv, anki } from './backup';
     import { languages } from './reader';
     import Services from './Services.svelte';
     import { serviceName } from './services';
@@ -39,6 +40,63 @@
     let words = $state(vocabulary());
     let hideAnswers = $state(false);
     let search = $state('');
+    let filtered = $derived(words.filter((w) => (w.text + w.result).toLowerCase().includes(search.toLowerCase())));
+    let notice = $state('');
+    let working = $state(false);
+    let pending = $state<ReturnType<typeof parseBackup>>();
+    let restoreKeys = $state(false);
+    let picker = $state<HTMLInputElement>();
+    async function exportFile(kind: 'settings' | 'csv' | 'anki') {
+        if (working) return;
+        working = true;
+        problem = notice = '';
+        try {
+            const content =
+                kind === 'settings' ? backup(prefs, hotkeys) : kind === 'csv' ? csv(filtered) : anki(filtered);
+            const path = await invoke<string>('export_data', { kind, content });
+            notice = '已导出到 ' + path;
+        } catch (e) {
+            problem = String(e);
+        } finally {
+            working = false;
+        }
+    }
+    async function chooseFile() {
+        if (!picker) return;
+        const file = picker.files?.[0];
+        picker.value = '';
+        if (!file) return;
+        problem = notice = '';
+        pending = undefined;
+        restoreKeys = false;
+        try {
+            if (file.size > 5 * 1024 * 1024) throw '配置文件超过 5 MB';
+            pending = parseBackup(await file.text());
+        } catch (e) {
+            problem = e instanceof SyntaxError ? '文件不是有效的 JSON 配置' : String(e);
+        }
+    }
+    async function restore() {
+        if (!pending || working) return;
+        working = true;
+        problem = notice = '';
+        try {
+            const merged = mergeBackup(prefs, pending);
+            if (restoreKeys) {
+                await invoke('restore_hotkeys', { next: pending.hotkeys });
+                hotkeys = [...pending.hotkeys];
+            }
+            save(merged);
+            prefs = merged;
+            pending = undefined;
+            notice = '配置已导入。请在服务设置中核对启用状态和密钥。';
+        } catch (e) {
+            problem = String(e);
+            hotkeys = await invoke<string[]>('hotkeys');
+        } finally {
+            working = false;
+        }
+    }
     function persist() {
         save(prefs);
     }
@@ -104,9 +162,12 @@
         </div>
         {#each pages as [name, Icon], i}
             <button
+                disabled={working}
                 class={tab === i ? 'current' : ''}
                 onclick={() => {
                     tab = i;
+                    pending = undefined;
+                    notice = '';
                     search = '';
                     edited = -1;
                     problem = '';
@@ -190,6 +251,61 @@
                         /></label
                     >
                     <p>开启后记录原文和译文，最多 1000 条。可在历史记录页清空。</p>
+                </section>
+                <section>
+                    <h2>配置备份</h2>
+                    <p>
+                        导出偏好、快捷键和服务配置到程序旁的
+                        PotExports。密钥栏、历史与生词不导出。自定义请求体和提示词会原样保存。
+                    </p>
+                    <input
+                        hidden
+                        type="file"
+                        accept=".json"
+                        bind:this={picker}
+                        onchange={chooseFile}
+                    />
+                    <div class="actions">
+                        <button
+                            class="soft"
+                            disabled={working || hotkeys.length !== 4}
+                            onclick={() => exportFile('settings')}>导出配置</button
+                        >
+                        <button
+                            class="soft"
+                            disabled={working}
+                            onclick={() => picker?.click()}>导入配置</button
+                        >
+                    </div>
+                    {#if pending}
+                        <p>
+                            将合并 {pending.services.length} 项服务并恢复界面和翻译设置。保留本机已有的自定义配置，新导入的自定义服务默认关闭。请确认信任该文件。
+                        </p>
+                        <label
+                            >同时恢复快捷键<input
+                                type="checkbox"
+                                disabled={working || pending.hotkeys.includes('')}
+                                bind:checked={restoreKeys}
+                            /></label
+                        >
+                        {#if restoreKeys}<p>{pending.hotkeys.join(' · ')}</p>{/if}
+                        <div class="actions">
+                            <button
+                                disabled={working}
+                                onclick={() => (pending = undefined)}>取消</button
+                            ><button
+                                class="primary"
+                                disabled={working}
+                                onclick={restore}>确认导入</button
+                            >
+                        </div>
+                    {/if}
+                    {#if notice}<p
+                            class="ok"
+                            role="status"
+                        >
+                            {notice}
+                        </p>{/if}
                 </section>
             {:else if tab === 1}
                 <section>
@@ -292,11 +408,28 @@
                             /></label
                         >
                     </div>
-                    <p>本机收藏 · {words.length} 条。隐藏释义后点击原文查看答案。</p>
+                    <div class="row">
+                        <small>当前 {filtered.length} / {words.length} 条</small><span class="grow"></span>
+                        <button
+                            class="soft"
+                            disabled={!filtered.length || working}
+                            onclick={() => exportFile('csv')}>导出 CSV</button
+                        >
+                        <button
+                            class="soft"
+                            disabled={!filtered.length || working}
+                            onclick={() => exportFile('anki')}>导出 Anki</button
+                        >
+                    </div>
+                    <p>隐藏释义后点击原文查看答案。导出仅包含当前筛选结果。</p>
+                    {#if notice}<p
+                            class="ok"
+                            role="status"
+                        >
+                            {notice}
+                        </p>{/if}
                     {#key hideAnswers}
-                        {#each words.filter((w) => (w.text + w.result)
-                                .toLowerCase()
-                                .includes(search.toLowerCase())) as word (word.time)}
+                        {#each filtered as word (word.time)}
                             <article>
                                 <div class="row">
                                     <small>{word.name} · {new Date(word.time).toLocaleDateString()}</small>
@@ -328,7 +461,7 @@
                         src="/icon.svg"
                     />
                     <h2>Pot</h2>
-                    <p>0.3.0 · 个人测试版</p>
+                    <p>0.3.1 · 个人测试版</p>
                     <p>基于 Pot 与 Saladict 的开源设计 · GPL-3.0</p>
                 </section>
             {/if}

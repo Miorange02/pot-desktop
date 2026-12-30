@@ -1,7 +1,9 @@
 mod signed;
+mod stream;
 use reqwest::{Client, RequestBuilder, Url};
 use serde_json::{json, Value};
 use std::sync::LazyLock;
+pub use stream::TranslationStream;
 static CATALOG: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("../catalog.json")).unwrap());
 
@@ -153,14 +155,15 @@ pub fn build(
                 _ => req.bearer_auth(key),
             }
         }
+        let stream = c["stream"] == true;
         let request = match p {
             "responses" => req.json(&json!({
-                "model":model,"instructions":prompt,"input":text,"store":false})),
+                "model":model,"instructions":prompt,"input":text,"store":false,"stream":stream})),
             "chat" => req.json(&json!({
-                "model":model,"stream":false,"messages":[{"role":"system","content":prompt},{"role":"user","content":text}]})),
+                "model":model,"stream":stream,"messages":[{"role":"system","content":prompt},{"role":"user","content":text}]})),
             "claude" => req
                 .header("anthropic-version", "2023-06-01")
-                .json(&json!({"model":model,"max_tokens":4096,"system":prompt,"messages":[{"role":"user","content":text}]})),
+                .json(&json!({"model":model,"stream":stream,"max_tokens":4096,"system":prompt,"messages":[{"role":"user","content":text}]})),
             "gemini" => req.json(&json!({
                 "system_instruction":{"parts":[{"text":prompt}]},"contents":[{"parts":[{"text":text}]}]})),
             "deeplx" => req.json(&json!({

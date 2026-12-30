@@ -104,3 +104,47 @@ test('very long responses are rendered but do not consume the entire reader cach
     await r.run([request], (card) => assert.equal(card.cached, false));
     assert.equal(calls, 2);
 });
+
+test('stream renders incrementally, ignores late deltas and caches the complete answer only', async () => {
+    const started = Promise.withResolvers();
+    const complete = Promise.withResolvers();
+    let push;
+    const r = new Reader(begin, async (_, req, progress) => {
+        push = progress;
+        push('你');
+        push('好');
+        started.resolve();
+        return complete.promise;
+    });
+    const cards = [];
+    const work = r.run([request], (c) => cards.push(c));
+    await started.promise;
+    assert.deepEqual(
+        cards.map((c) => [c.busy, c.result]),
+        [
+            [true, '你'],
+            [true, '你好'],
+        ]
+    );
+    complete.resolve('你好！');
+    await work;
+    push('late');
+    assert.equal(cards.length, 3);
+    await r.run([request], (c) => assert.deepEqual(c, { provider: 'bing', result: '你好！', cached: true }));
+});
+test('switching selection discards pending stream fragments', async () => {
+    const pause = Promise.withResolvers();
+    let send;
+    const reader = new Reader(begin, async (_, req, push) => {
+        send = push;
+        return pause.promise;
+    });
+    const cards = [];
+    const task = reader.run([request], (c) => cards.push(c));
+    await new Promise((r) => setImmediate(r));
+    reader.cancel();
+    send('wrong');
+    pause.resolve('wrong');
+    await task;
+    assert.deepEqual(cards, []);
+});

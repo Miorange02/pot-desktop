@@ -26,7 +26,10 @@
     } = $props();
     let saved = $state(false);
     function syncStar() {
-        saved = !!card.result && vocabulary().some((v) => v.text === original && v.provider === card.provider);
+        saved =
+            !card.busy &&
+            !!card.result &&
+            vocabulary().some((v) => v.text === original && v.provider === card.provider);
     }
     $effect(syncStar);
     function favorite() {
@@ -49,7 +52,7 @@
     let height = $state(0);
     let max = $derived(prefs.lines * Math.round(prefs.font * 1.5));
     $effect(() => {
-        if (card.busy) {
+        if (card.busy && !card.result) {
             full = false;
             copied = '';
         }
@@ -121,7 +124,7 @@
                 onclick={() => (full = !full)}>{full ? '收起全文' : '展开全文'}</button
             >{/if}
         <div class="tools">
-            {#if card.result}
+            {#if card.result && !card.busy}
                 <button
                     title={saved ? '移出生词本' : '加入生词本'}
                     aria-pressed={saved}

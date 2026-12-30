@@ -142,4 +142,10 @@ const hasHangul = /\p{Script=Hangul}/u.test(text)
 
 以 [Saladict 桌面翻译注册表](https://github.com/allentown521/saladict/blob/92b00b49acaa11a8b0ecfd3ac25a3fcc2f2f08fc/src/services/translate/index.jsx) 为准，30 项去掉 Ollama，余下 29 项保留标识，见[服务清单](../desktop/src-tauri/services/catalog.json)。其中 9 个无需密钥。云端预设改为直连供应商，OpenAI、Gemini 以原生及兼容协议区分，GLM 以国内与国际站区分。支持多个自定义实例。网页入口与签名接口的可用性需要实际网络和账号复核。清单范围仅为翻译与词典。
 
-便携包只随附平台加载器、小型原生卸载程序及文档。数据目录为 PotData，凭据按配置标识隔离，换机重填。卸载仅清理本份程序和用户明确选择的数据。旧版配置迁移、插件兼容、AI 流式输出、Anki 和跨平台支持后续推进。详见[运行说明](../desktop/README.md)。
+便携包只随附平台加载器、小型原生卸载程序及文档。数据目录为 PotData，凭据按配置标识隔离，换机重填。卸载仅清理本份程序和用户明确选择的数据。旧版配置迁移、插件兼容、AnkiConnect 和跨平台支持后续推进。详见[运行说明](../desktop/README.md)。
+
+## 0.3.1 阅读与数据迁移
+
+内置 OpenAI Chat / Responses、Claude Messages 和相应兼容协议可流式显示。翻译窗忽略过期片段，只有结束信号明确且非空时才写历史和缓存。保留用户在生成过程中选择的展开状态。
+
+设置支持本地 JSON 备份、合并导入和可选快捷键恢复。仅导出允许的字段，凭据、历史、收藏单独存放。生词本支持按筛选范围导出 CSV 和适合 Anki 导入的双列文本。导出文件位于 PotExports，卸载程序保留该目录。

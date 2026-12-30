@@ -1,5 +1,5 @@
 <script lang="ts">
-    import { invoke } from '@tauri-apps/api/core';
+    import { Channel, invoke } from '@tauri-apps/api/core';
     import { getCurrentWindow } from '@tauri-apps/api/window';
     import { onMount, tick } from 'svelte';
     import {
@@ -26,7 +26,11 @@
         if (!reader) {
             reader = new Reader(
                 (id) => invoke('begin_query', { id, provider: p }),
-                async (id, req) => extract(p, await invoke<string>('translate', { id, ...req }))
+                async (id, req, onDelta) =>
+                    extract(
+                        p,
+                        await invoke<string>('translate', { id, ...req, progress: new Channel<string>(onDelta) })
+                    )
             );
             sessions.set(p, reader);
         }
@@ -74,7 +78,7 @@
                 [{ provider, text: original, source: from, target: to, config }],
                 (card) => {
                     cards[provider] = { ...card, original };
-                    if (card.result && prefs.history) {
+                    if (!card.busy && card.result && prefs.history) {
                         try {
                             remember(original, card.result, provider);
                         } catch {
@@ -104,7 +108,7 @@
     }
     function swap() {
         const from = source === 'auto' ? guess(text) : source;
-        const translated = prefs.order.map((p) => cards[p]?.result).find(Boolean);
+        const translated = prefs.order.map((p) => (cards[p]?.busy ? undefined : cards[p]?.result)).find(Boolean);
         source = target;
         manual = from;
         if (translated) text = translated;
