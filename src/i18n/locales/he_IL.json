@@ -167,15 +167,12 @@
                 "type": "סוג שירות",
                 "local": "מקומי",
                 "username": "שם-משתמש",
-                "logout": "צא",
-                "aliyun_login_first": "אנא סרוק את הקוד כדי להיכנס.",
                 "restore": "שחזר",
                 "list": "רשימת גיבויים",
                 "backup_success": "הגיבוי הצליח",
                 "empty": "עדיין לא גיבית כלום",
                 "backup": "גיבוי",
-                "load_success": "טעינת הגיבוי הצליחה",
-                "login_success": "כניסה הושלמה"
+                "load_success": "טעינת הגיבוי הצליחה"
             },
             "about": {
                 "email": "דוא\"ל",

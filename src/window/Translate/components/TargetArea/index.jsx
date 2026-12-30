@@ -39,7 +39,7 @@ import { invoke_plugin } from '../../../../utils/invoke_plugin';
 import * as builtinServices from '../../../../services/translate';
 import * as builtinTtsServices from '../../../../services/tts';
 
-import { info, error as logError } from 'tauri-plugin-log-api';
+import { error as logError } from 'tauri-plugin-log-api';
 import {
     INSTANCE_NAME_CONFIG_KEY,
     ServiceSourceType,
@@ -48,8 +48,6 @@ import {
     getServiceSouceType,
     whetherPluginService,
 } from '../../../../utils/service_instance';
-
-let translateID = [];
 
 export default function TargetArea(props) {
     const { index, name, translateServiceInstanceList, pluginList, serviceInstanceConfigMap, ...drag } = props;
@@ -81,6 +79,7 @@ export default function TargetArea(props) {
     const detectLanguage = useAtomValue(detectLanguageAtom);
     const [ttsPluginInfo, setTtsPluginInfo] = useState();
     const { t } = useTranslation();
+    const requestId = useRef(0);
     const textAreaRef = useRef();
     const toastStyle = useToastStyle();
     const speak = useVoice();
@@ -94,6 +93,7 @@ export default function TargetArea(props) {
 
     // listen to translation
     useEffect(() => {
+        setIsLoading(false);
         setResult('');
         setError('');
         if (
@@ -113,6 +113,9 @@ export default function TargetArea(props) {
             }
             translate();
         }
+        return () => {
+            requestId.current++;
+        };
     }, [
         sourceText,
         sourceLanguage,
@@ -161,8 +164,7 @@ export default function TargetArea(props) {
     }
 
     const translate = async () => {
-        let id = nanoid();
-        translateID[index] = id;
+        const id = ++requestId.current;
 
         const translateServiceName = getServiceName(currentTranslateServiceInstanceKey);
 
@@ -183,15 +185,14 @@ export default function TargetArea(props) {
                     config: instanceConfig,
                     detect: detectLanguage,
                     setResult: (v) => {
-                        if (translateID[index] !== id) return;
+                        if (requestId.current !== id) return;
                         setResult(v);
                         setHideOnce(false);
                     },
                     utils,
                 }).then(
                     (v) => {
-                        info(`[${currentTranslateServiceInstanceKey}]resolve:` + v);
-                        if (translateID[index] !== id) return;
+                        if (requestId.current !== id) return;
                         setResult(typeof v === 'string' ? v.trim() : v);
                         setIsLoading(false);
                         if (v !== '') {
@@ -231,8 +232,7 @@ export default function TargetArea(props) {
                         }
                     },
                     (e) => {
-                        info(`[${currentTranslateServiceInstanceKey}]reject:` + e);
-                        if (translateID[index] !== id) return;
+                        if (requestId.current !== id) return;
                         setError(e.toString());
                         setIsLoading(false);
                     }
@@ -256,15 +256,14 @@ export default function TargetArea(props) {
                         config: instanceConfig,
                         detect: detectLanguage,
                         setResult: (v) => {
-                            if (translateID[index] !== id) return;
+                            if (requestId.current !== id) return;
                             setResult(v);
                             setHideOnce(false);
                         },
                     })
                     .then(
                         (v) => {
-                            info(`[${currentTranslateServiceInstanceKey}]resolve:` + v);
-                            if (translateID[index] !== id) return;
+                            if (requestId.current !== id) return;
                             setResult(typeof v === 'string' ? v.trim() : v);
                             setIsLoading(false);
                             if (v !== '') {
@@ -304,8 +303,7 @@ export default function TargetArea(props) {
                             }
                         },
                         (e) => {
-                            info(`[${currentTranslateServiceInstanceKey}]reject:` + e);
-                            if (translateID[index] !== id) return;
+                            if (requestId.current !== id) return;
                             setError(e.toString());
                             setIsLoading(false);
                         }

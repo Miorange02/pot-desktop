@@ -375,11 +375,7 @@
                 "username": "Nome de utilizador",
                 "backup_success": "Backup com Sucesso",
                 "label": "Backup",
-                "type": "Tipo de Serviço",
-                "logout": "Sair",
-                "login_success": "Sucesso de Login",
-                "aliyun": "Aliyun Drive",
-                "aliyun_login_first": "Por favor, leia o código para fazer login primeiro."
+                "type": "Tipo de Serviço"
             },
             "recognize": {
                 "delete_newline": "Apagar Nova Linha Automaticamente",

@@ -375,11 +375,7 @@
                 "username": "Nom d'utilisateur",
                 "backup_success": "Sauvegarde réussie",
                 "label": "Sauvegarde",
-                "type": "Type de service",
-                "logout": "Déconnexion",
-                "aliyun_login_first": "Veuillez d'abord scanner le code pour vous connecter.",
-                "login_success": "Connexion réussie",
-                "aliyun": "Aliyun Drive"
+                "type": "Type de service"
             },
             "recognize": {
                 "delete_newline": "Suppression automatique des retours à la ligne",

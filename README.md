@@ -1,3 +1,17 @@
+## Pot 个人版
+
+基于 Pot，参考[沙拉翻译](https://github.com/allentown521/saladict)的多引擎设计。无需应用账号，保留划词、截图 OCR、快捷键、历史记录和插件。下方为上游文档，安装链接指向上游发行版。
+
+- 首次使用只启用 Bing，原有翻译服务列表不变。启用多个在线服务会把原文分别发送给它们。
+- 在「服务设置 → 翻译 → 添加 → OpenAI」中选择 OpenAI、DeepSeek、Qwen 或 Moonshot。切换预设会重置实例名、接口地址、模型、密钥和请求参数。填入对应服务的密钥并保存，应用会用 hello 测试连通性。可重复添加以并排对照。
+- 如需本机翻译，配置 Ollama 并关闭其他在线翻译服务。语种检测、OCR 和朗读需要分别检查是否使用在线服务。
+- 默认在本地备份，也可配置 WebDAV。原阿里云盘备份选项回退到本地，旧配置文件中的令牌不会被自动删除。备份可能包含密钥，请妥善保管。
+- 新安装默认关闭启动更新检查。托盘手动更新和已有的自动更新设置仍指向 Pot 上游，安装上游版本会替换个人版。
+
+使用 pnpm 9 执行 `pnpm install --frozen-lockfile`，运行 `node --test tests/chat.test.js` 和 `pnpm build` 检查前端。安装 Tauri 1 的系统依赖后运行 `pnpm tauri dev` 调试桌面端。
+
+---
+
 <img width="200px" src="public/icon.svg" align="left"/>
 
 # Pot (派了个萌的翻译器)

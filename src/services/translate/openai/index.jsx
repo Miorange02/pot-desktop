@@ -1,3 +1,4 @@
+import { completionUrl, readChatStream, renderPrompt } from './chat';
 import { fetch, Body } from '@tauri-apps/api/http';
 import { Language } from './info';
 import { defaultRequestArguments } from './Config';
@@ -7,17 +8,7 @@ export async function translate(text, from, to, options) {
 
     let { service, requestPath, model, apiKey, stream, promptList, requestArguments } = config;
 
-    if (!/https?:\/\/.+/.test(requestPath)) {
-        requestPath = `https://${requestPath}`;
-    }
-    const apiUrl = new URL(requestPath);
-
-    // in openai like api, /v1 is not required
-    if (service === 'openai' && !apiUrl.pathname.endsWith('/chat/completions')) {
-        // not openai like, populate completion endpoint
-        apiUrl.pathname += apiUrl.pathname.endsWith('/') ? '' : '/';
-        apiUrl.pathname += 'v1/chat/completions';
-    }
+    const apiUrl = completionUrl(requestPath, service);
 
     // 兼容旧版
     if (promptList === undefined) {
@@ -31,16 +22,10 @@ export async function translate(text, from, to, options) {
         ];
     }
 
-    promptList = promptList.map((item) => {
-        return {
-            ...item,
-            content: item.content
-                .replaceAll('$text', text)
-                .replaceAll('$from', from)
-                .replaceAll('$to', to)
-                .replaceAll('$detect', Language[detect]),
-        };
-    });
+    promptList = promptList.map((item) => ({
+        ...item,
+        content: renderPrompt(item.content, { text, from, to, detect: Language[detect] }),
+    }));
 
     const headers =
         service === 'openai'
@@ -61,64 +46,15 @@ export async function translate(text, from, to, options) {
         body['model'] = model;
     }
     if (stream) {
-        const res = await window.fetch(apiUrl.href, {
+        const res = await window.fetch(apiUrl, {
             method: 'POST',
             headers: headers,
             body: JSON.stringify(body),
         });
-        if (res.ok) {
-            let target = '';
-            const reader = res.body.getReader();
-            try {
-                let temp = '';
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) {
-                        setResult(target.trim());
-                        return target.trim();
-                    }
-                    const str = new TextDecoder().decode(value);
-                    let datas = str.split('data:');
-                    for (let data of datas) {
-                        if (data.trim() !== '' && data.trim() !== '[DONE]') {
-                            try {
-                                if (temp !== '') {
-                                    data = temp + data.trim();
-                                    let result = JSON.parse(data.trim());
-                                    if (result.choices[0].delta.content) {
-                                        target += result.choices[0].delta.content;
-                                        if (setResult) {
-                                            setResult(target + '_');
-                                        } else {
-                                            return '[STREAM]';
-                                        }
-                                    }
-                                    temp = '';
-                                } else {
-                                    let result = JSON.parse(data.trim());
-                                    if (result.choices[0].delta.content) {
-                                        target += result.choices[0].delta.content;
-                                        if (setResult) {
-                                            setResult(target + '_');
-                                        } else {
-                                            return '[STREAM]';
-                                        }
-                                    }
-                                }
-                            } catch {
-                                temp = data.trim();
-                            }
-                        }
-                    }
-                }
-            } finally {
-                reader.releaseLock();
-            }
-        } else {
-            throw `Http Request Error\nHttp Status: ${res.status}\n${JSON.stringify(res.data)}`;
-        }
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return readChatStream(res.body, setResult);
     } else {
-        let res = await fetch(apiUrl.href, {
+        let res = await fetch(apiUrl, {
             method: 'POST',
             headers: headers,
             body: Body.json(body),

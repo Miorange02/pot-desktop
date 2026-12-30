@@ -1,3 +1,4 @@
+import { defaultTranslateServices } from '../../services/translate/defaults';
 import { readDir, BaseDirectory, readTextFile, exists } from '@tauri-apps/api/fs';
 import { DragDropContext, Draggable, Droppable } from 'react-beautiful-dnd';
 import { appWindow, currentMonitor } from '@tauri-apps/api/window';
@@ -15,67 +16,19 @@ import TargetArea from './components/TargetArea';
 import { osType } from '../../utils/env';
 import { useConfig } from '../../hooks';
 import { store } from '../../utils/store';
-import { info } from 'tauri-plugin-log-api';
 
-let blurTimeout = null;
 let resizeTimeout = null;
 let moveTimeout = null;
-
-const listenBlur = () => {
-    return listen('tauri://blur', () => {
-        if (appWindow.label === 'translate') {
-            if (blurTimeout) {
-                clearTimeout(blurTimeout);
-            }
-            info('Blur');
-            // 100ms后关闭窗口，因为在 windows 下拖动窗口时会先切换成 blur 再立即切换成 focus
-            // 如果直接关闭将导致窗口无法拖动
-            blurTimeout = setTimeout(async () => {
-                info('Confirm Blur');
-                await appWindow.close();
-            }, 100);
-        }
-    });
-};
-
-let unlisten = listenBlur();
-// 取消 blur 监听
-const unlistenBlur = () => {
-    unlisten.then((f) => {
-        f();
-    });
-};
-
-// 监听 focus 事件取消 blurTimeout 时间之内的关闭窗口
-void listen('tauri://focus', () => {
-    info('Focus');
-    if (blurTimeout) {
-        info('Cancel Close');
-        clearTimeout(blurTimeout);
-    }
-});
-// 监听 move 事件取消 blurTimeout 时间之内的关闭窗口
-void listen('tauri://move', () => {
-    info('Move');
-    if (blurTimeout) {
-        info('Cancel Close');
-        clearTimeout(blurTimeout);
-    }
-});
 
 export default function Translate() {
     const [closeOnBlur] = useConfig('translate_close_on_blur', true);
     const [alwaysOnTop] = useConfig('translate_always_on_top', false);
     const [windowPosition] = useConfig('translate_window_position', 'mouse');
     const [rememberWindowSize] = useConfig('translate_remember_window_size', false);
-    const [translateServiceInstanceList, setTranslateServiceInstanceList] = useConfig('translate_service_list', [
-        'deepl',
-        'bing',
-        'lingva',
-        'yandex',
-        'google',
-        'ecdict',
-    ]);
+    const [translateServiceInstanceList, setTranslateServiceInstanceList] = useConfig(
+        'translate_service_list',
+        defaultTranslateServices
+    );
     const [recognizeServiceInstanceList] = useConfig('recognize_service_list', ['system', 'tesseract']);
     const [ttsServiceInstanceList] = useConfig('tts_service_list', ['lingva_tts']);
     const [collectionServiceInstanceList] = useConfig('collection_service_list', []);
@@ -83,32 +36,52 @@ export default function Translate() {
     const [pined, setPined] = useState(false);
     const [pluginList, setPluginList] = useState(null);
     const [serviceInstanceConfigMap, setServiceInstanceConfigMap] = useState(null);
-    const reorder = (list, startIndex, endIndex) => {
-        const result = Array.from(list);
-        const [removed] = result.splice(startIndex, 1);
-        result.splice(endIndex, 0, removed);
-        return result;
+    const enabledServices = (translateServiceInstanceList ?? []).filter(
+        (key) => serviceInstanceConfigMap?.[key]?.enable !== false
+    );
+
+    const onDragEnd = ({ source, destination }) => {
+        if (!destination || source.index === destination.index) return;
+        const ordered = [...enabledServices];
+        const [item] = ordered.splice(source.index, 1);
+        ordered.splice(destination.index, 0, item);
+        let next = 0;
+        setTranslateServiceInstanceList(
+            translateServiceInstanceList.map((key) =>
+                serviceInstanceConfigMap[key]?.enable === false ? key : ordered[next++]
+            )
+        );
     };
 
-    const onDragEnd = async (result) => {
-        if (!result.destination) return;
-        const items = reorder(translateServiceInstanceList, result.source.index, result.destination.index);
-        setTranslateServiceInstanceList(items);
-    };
-    // 是否自动关闭窗口
     useEffect(() => {
-        if (closeOnBlur !== null && !closeOnBlur) {
-            unlistenBlur();
-        }
-    }, [closeOnBlur]);
-    // 是否默认置顶
-    useEffect(() => {
-        if (alwaysOnTop !== null && alwaysOnTop) {
-            appWindow.setAlwaysOnTop(true);
-            unlistenBlur();
-            setPined(true);
+        if (alwaysOnTop !== null) {
+            appWindow.setAlwaysOnTop(alwaysOnTop);
+            setPined(alwaysOnTop);
         }
     }, [alwaysOnTop]);
+
+    useEffect(() => {
+        if (!closeOnBlur || pined || appWindow.label !== 'translate') return;
+        let timer;
+        let active = true;
+        const cancel = () => clearTimeout(timer);
+        const listeners = [
+            listen('tauri://blur', () => {
+                if (!active) return;
+                cancel();
+                // Windows briefly loses focus when a drag starts.
+                timer = setTimeout(() => appWindow.close(), 100);
+            }),
+            listen('tauri://focus', cancel),
+            listen('tauri://move', cancel),
+        ];
+        return () => {
+            active = false;
+            cancel();
+            listeners.forEach((listener) => listener.then((remove) => remove()));
+        };
+    }, [closeOnBlur, pined]);
+
     // 保存窗口位置
     useEffect(() => {
         if (windowPosition !== null && windowPosition === 'pre_state') {
@@ -191,36 +164,26 @@ export default function Translate() {
 
     useEffect(() => {
         loadPluginList();
-        if (!unlisten) {
-            unlisten = listen('reload_plugin_list', loadPluginList);
-        }
+        const subscription = listen('reload_plugin_list', loadPluginList);
+        return () => subscription.then((remove) => remove());
     }, []);
 
-    const loadServiceInstanceConfigMap = async () => {
-        const config = {};
-        for (const serviceInstanceKey of translateServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        for (const serviceInstanceKey of recognizeServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        for (const serviceInstanceKey of ttsServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        for (const serviceInstanceKey of collectionServiceInstanceList) {
-            config[serviceInstanceKey] = (await store.get(serviceInstanceKey)) ?? {};
-        }
-        setServiceInstanceConfigMap({ ...config });
-    };
     useEffect(() => {
-        if (
-            translateServiceInstanceList !== null &&
-            recognizeServiceInstanceList !== null &&
-            ttsServiceInstanceList !== null &&
-            collectionServiceInstanceList !== null
-        ) {
-            loadServiceInstanceConfigMap();
-        }
+        const lists = [
+            translateServiceInstanceList,
+            recognizeServiceInstanceList,
+            ttsServiceInstanceList,
+            collectionServiceInstanceList,
+        ];
+        if (lists.includes(null)) return;
+        let active = true;
+        const keys = [...new Set(lists.flat())];
+        Promise.all(keys.map(async (key) => [key, (await store.get(key)) ?? {}])).then((entries) => {
+            if (active) setServiceInstanceConfigMap(Object.fromEntries(entries));
+        });
+        return () => {
+            active = false;
+        };
     }, [
         translateServiceInstanceList,
         recognizeServiceInstanceList,
@@ -247,15 +210,7 @@ export default function Translate() {
                         disableAnimation
                         className='my-auto bg-transparent'
                         onPress={() => {
-                            if (pined) {
-                                if (closeOnBlur) {
-                                    unlisten = listenBlur();
-                                }
-                                appWindow.setAlwaysOnTop(false);
-                            } else {
-                                unlistenBlur();
-                                appWindow.setAlwaysOnTop(true);
-                            }
+                            appWindow.setAlwaysOnTop(!pined);
                             setPined(!pined);
                         }}
                     >
@@ -300,39 +255,32 @@ export default function Translate() {
                                     >
                                         {translateServiceInstanceList !== null &&
                                             serviceInstanceConfigMap !== null &&
-                                            translateServiceInstanceList.map((serviceInstanceKey, index) => {
-                                                const config = serviceInstanceConfigMap[serviceInstanceKey] ?? {};
-                                                const enable = config['enable'] ?? true;
-
-                                                return enable ? (
-                                                    <Draggable
-                                                        key={serviceInstanceKey}
-                                                        draggableId={serviceInstanceKey}
-                                                        index={index}
-                                                    >
-                                                        {(provided) => (
-                                                            <div
-                                                                ref={provided.innerRef}
-                                                                {...provided.draggableProps}
-                                                            >
-                                                                <TargetArea
-                                                                    {...provided.dragHandleProps}
-                                                                    index={index}
-                                                                    name={serviceInstanceKey}
-                                                                    translateServiceInstanceList={
-                                                                        translateServiceInstanceList
-                                                                    }
-                                                                    pluginList={pluginList}
-                                                                    serviceInstanceConfigMap={serviceInstanceConfigMap}
-                                                                />
-                                                                <Spacer y={2} />
-                                                            </div>
-                                                        )}
-                                                    </Draggable>
-                                                ) : (
-                                                    <></>
-                                                );
-                                            })}
+                                            enabledServices.map((serviceInstanceKey, index) => (
+                                                <Draggable
+                                                    key={serviceInstanceKey}
+                                                    draggableId={serviceInstanceKey}
+                                                    index={index}
+                                                >
+                                                    {(provided) => (
+                                                        <div
+                                                            ref={provided.innerRef}
+                                                            {...provided.draggableProps}
+                                                        >
+                                                            <TargetArea
+                                                                {...provided.dragHandleProps}
+                                                                index={index}
+                                                                name={serviceInstanceKey}
+                                                                translateServiceInstanceList={
+                                                                    translateServiceInstanceList
+                                                                }
+                                                                pluginList={pluginList}
+                                                                serviceInstanceConfigMap={serviceInstanceConfigMap}
+                                                            />
+                                                            <Spacer y={2} />
+                                                        </div>
+                                                    )}
+                                                </Draggable>
+                                            ))}
                                     </div>
                                 )}
                             </Droppable>
