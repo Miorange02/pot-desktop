@@ -2,11 +2,25 @@
 // Keep the authoritative result here. Only send new text to the WebView.
 use serde_json::Value;
 
+// Some compatible models send reasoning inside the content stream. Hold
+// only a possible opening tag, then match the closing tag without storing the
+// reasoning text. A tag may be split across any number of SSE events.
+#[derive(Default)]
+enum Leading {
+    #[default]
+    Start,
+    Opening(usize),
+    Hidden(usize),
+    Body,
+}
+const OPEN: &str = "<think>";
+const CLOSE: &str = "</think>";
 #[derive(Default)]
 pub struct TranslationStream {
     pending: Vec<u8>,
     data: String,
     text: String,
+    leading: Leading,
     done: bool,
 }
 impl TranslationStream {
@@ -35,13 +49,54 @@ impl TranslationStream {
         }
         Ok(&self.text[start..])
     }
+    fn append(&mut self, delta: &str) {
+        for (idx, ch) in delta.char_indices() {
+            match self.leading {
+                Leading::Start if ch.is_whitespace() => (),
+                Leading::Start if ch == '<' => self.leading = Leading::Opening(1),
+                Leading::Opening(n) if ch == OPEN.as_bytes()[n] as char => {
+                    self.leading = if n + 1 == OPEN.len() {
+                        Leading::Hidden(0)
+                    } else {
+                        Leading::Opening(n + 1)
+                    };
+                }
+                Leading::Hidden(n) => {
+                    let next = if ch == CLOSE.as_bytes()[n] as char {
+                        n + 1
+                    } else {
+                        usize::from(ch == '<')
+                    };
+                    self.leading = if next == CLOSE.len() {
+                        Leading::Start
+                    } else {
+                        Leading::Hidden(next)
+                    };
+                }
+                _ => {
+                    if let Leading::Opening(n) = self.leading {
+                        self.text.push_str(&OPEN[..n])
+                    }
+                    self.leading = Leading::Body;
+                    self.text.push_str(&delta[idx..]);
+                    break;
+                }
+            }
+        }
+    }
+    fn complete(&mut self) {
+        if let Leading::Opening(n) = self.leading {
+            self.text.push_str(&OPEN[..n])
+        }
+        self.done = true;
+    }
     fn event(&mut self) -> Result<(), String> {
         if self.data.is_empty() {
             return Ok(());
         }
         let data = std::mem::take(&mut self.data);
         if data.trim() == "[DONE]" {
-            self.done = true;
+            self.complete();
             return Ok(());
         }
         let v: Value =
@@ -54,7 +109,7 @@ impl TranslationStream {
                 return Err("服务未完成翻译".into())
             }
             "response.completed" | "message_stop" => {
-                self.done = true;
+                self.complete();
                 None
             }
             "response.output_text.delta" => v["delta"].as_str(),
@@ -73,7 +128,7 @@ impl TranslationStream {
             }
         };
         if let Some(text) = delta {
-            self.text.push_str(text)
+            self.append(text)
         }
         Ok(())
     }
@@ -118,6 +173,34 @@ mod tests {
             assert_eq!(s.finish().unwrap(),"abc");
         }
     }
+    #[test]
+    fn hides_leading_reasoning_even_when_split_into_single_character_events() {
+        for (input, expected) in [
+            ("  <think>不展示🌏 <a></think>\n\n在这里", "在这里"),
+            ("<think>one</think>\n<think>two</think>text", "text"),
+            ("<this> is text", "<this> is text"),
+            ("<th", "<th"),
+            ("原样 <think>abc</think>", "原样 <think>abc</think>"),
+            ("<think>no end", ""),
+            ("<think>no answer</think>", ""),
+        ] {
+            let mut s = TranslationStream::default();
+            let mut preview = String::new();
+            for ch in input.chars() {
+                let data = serde_json::json!({"choices":[{"delta":{"content":ch.to_string()}}]});
+                preview.push_str(s.push(format!("data: {data}\n\n").as_bytes()).unwrap());
+                assert!(expected.starts_with(&preview));
+            }
+            preview.push_str(s.push(b"data: [DONE]\n\n").unwrap());
+            assert_eq!(preview, expected);
+            if expected.is_empty() {
+                assert!(s.finish().is_err())
+            } else {
+                assert_eq!(s.finish().unwrap(), preview)
+            }
+        }
+    }
+
     #[test]
     fn interruptions_do_not_produce_cacheable_results() {
         let mut s = TranslationStream::default();

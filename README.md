@@ -1,496 +1,107 @@
-# Pot · Windows 个人测试版
+# pico
 
-当前重写版本位于 [desktop](desktop/README.md)。首次启动在独立的偏好设置窗口管理翻译服务。便携版提供 29 个翻译与词典预设、自定义接口、生词本和独立卸载程序。
+Windows 上的轻量划词翻译和生词本。选中文字按 **Alt+Q** 查词，读完按 Esc 回到原文。无法复制时，按 **Alt+E** 框选提取文字。
 
-[开发约定与验收计划](docs/Pot.md) · [新版运行和构建说明](desktop/README.md)
+**[下载 Windows x64 版本](https://github.com/Miorange02/pot-desktop/releases/latest)** · Windows 10 / 11 · 需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) · GPL-3.0-only
 
----
+## 安装与使用
 
-以下是仓库根目录旧版参考工程的文档。其安装链接和构建命令不适用于 desktop 目录。
+| 版本 | 使用方式 | 程序目录 |
+| --- | --- | --- |
+| 便携版 Portable.zip | 完整解压，运行 `pico.exe`。保留同目录的加载器、标记文件和卸载程序 | 自选可写目录 |
+| 安装版 Setup.exe | 安装到当前 Windows 用户，创建开始菜单快捷方式和系统卸载项 | `%LOCALAPPDATA%\Programs\pico` |
 
-## Pot 个人版
+两版均未签名，使用相同的主程序。Linux 和 macOS 在 2.0 之前暂停开发。
 
-基于 Pot，参考[沙拉翻译](https://github.com/allentown521/saladict)的多引擎设计。无需应用账号，保留划词、截图 OCR、快捷键、历史记录和插件。下方为上游文档，安装链接指向上游发行版。
+首次启动打开独立的偏好设置。左键单击托盘图标打开输入翻译，右键可查剪贴板、截图翻译、查看历史和生词本、暂停快捷键或退出。关闭设置后仍在托盘运行。同一登录会话只运行一份 pico，重复启动会唤起已有实例。
 
-- 首次使用只启用 Bing，原有翻译服务列表不变。启用多个在线服务会把原文分别发送给它们。
-- 在「服务设置 → 翻译 → 添加 → OpenAI」中选择 OpenAI、DeepSeek、Qwen 或 Moonshot。切换预设会重置实例名、接口地址、模型、密钥和请求参数。填入对应服务的密钥并保存，应用会用 hello 测试连通性。可重复添加以并排对照。
-- 如需本机翻译，配置 Ollama 并关闭其他在线翻译服务。语种检测、OCR 和朗读需要分别检查是否使用在线服务。
-- 默认在本地备份，也可配置 WebDAV。原阿里云盘备份选项回退到本地，旧配置文件中的令牌不会被自动删除。备份可能包含密钥，请妥善保管。
-- 新安装默认关闭启动更新检查。托盘手动更新和已有的自动更新设置仍指向 Pot 上游，安装上游版本会替换个人版。
+- **常规设置 → 开机自启动** 默认关闭。开启后在当前用户登录 Windows 时静默进入托盘。移动便携目录前先关闭，移动后按需再开启。
+- **关于 → 检查更新** 仅点击时查询 GitHub 最新正式发布版。发现新版后可打开 GitHub 发布页自行下载。升级时先从托盘退出，再运行安装程序，或将便携包解压覆盖到原目录。
+- **从本项目 Pot 0.9.x 迁移** 时先退出旧版，备份原目录。首次运行 pico 前，将原来的 `PotData` 整个移至新程序目录并改名为 `picoData`。安装版可在安装结束时取消立即运行。已有 `picoData` 时请先另行备份，避免覆盖。旧导出文件可单独保留。同机同用户下，两份相同的 `profile.id` 会共用凭据，请勿对旧副本执行清除密钥操作。
 
-使用 pnpm 9 执行 `pnpm install --frozen-lockfile`，运行 `node --test tests/chat.test.js` 和 `pnpm build` 检查前端。安装 Tauri 1 的系统依赖后运行 `pnpm tauri dev` 调试桌面端。
+## 密钥和数据去向
 
----
+pico 没有自建翻译中转服务器。默认启用离线英汉词典和必应翻译。**默认设置下，必应也会收到查词原文。** 如只想在本机查词，可在「网络检测」选择「仅离线」，并使用 Windows 本地语音和 OCR。
 
-<img width="200px" src="public/icon.svg" align="left"/>
+| 数据 | 保存位置与用途 |
+| --- | --- |
+| API Key、插件私有参数 | 当前 Windows 用户的「凭据管理器 → Windows 凭据 → 普通凭据」。为兼容旧版沿用 `Pot.Reader.<配置标识>.<服务标识>`。专用密钥栏的值不随配置导出，换机需重填 |
+| 配置标识、快捷键 | 程序目录下的 `picoData/profile.id` 和 `picoData/hotkeys.json`。标识用于查找凭据 |
+| 服务配置、偏好、历史、生词和缓存 | `picoData/WebView/` 内的 WebView2 数据。历史默认关闭。此目录可能包含原文和译文，请勿公开分享 |
+| 已导入的插件 | `picoData/Plugins/` 下的 `.potext` 文件 |
+| 导出的配置、词表 | 程序目录下的 `picoExports/`。导出文件未加密，卸载时保留 |
+| 自启动 | 当前用户注册表 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `pico` 值，记录程序路径和启动参数 |
 
-# Pot (派了个萌的翻译器)
+在线查询和测试时，程序向对应服务发送输入，按接口要求使用密钥认证或在本机签名。自定义接口可能直接收到密钥，请核对域名。插件脚本可处理输入和授权字段。**不要把密钥写进 URL、提示词或请求模板**，这些字段可能以明文保存在本地或配置备份中。检查更新仅查询 GitHub 公开发布信息，不附带翻译内容或服务密钥。
 
-> 🌈 一个跨平台的划词翻译软件 ([QQ 频道](https://pd.qq.com/s/akns94e1r))
+## 阅读快捷键
 
-![License](https://img.shields.io/github/license/pot-app/pot-desktop.svg)
-![Tauri](https://img.shields.io/badge/Tauri-1.6.8-blue?logo=tauri)
-![JavaScript](https://img.shields.io/badge/-JavaScript-yellow?logo=javascript&logoColor=white)
-![Rust](https://img.shields.io/badge/-Rust-orange?logo=rust&logoColor=white)
-![Windows](https://img.shields.io/badge/-Windows-blue?logo=windows&logoColor=white)
-![MacOS](https://img.shields.io/badge/-macOS-black?&logo=apple&logoColor=white)
-![Linux](https://img.shields.io/badge/-Linux-yellow?logo=linux&logoColor=white)
+| 按键 | 操作 |
+|---|---|
+| Alt+Q | 划词翻译。读取失败时可粘贴或点击「框选翻译」 |
+| Alt+W | 输入翻译。Enter 提交，Shift+Enter 换行 |
+| Alt+E | 文字提取。框选后先校对、复制，按回车才翻译 |
+| Alt+R | 截图翻译。框选识别后直接查询符合条件的服务 |
+| Ctrl+Enter | 在翻译窗原文框选中一个词或短语后单独查询 |
+| Alt+← | 返回原文，恢复已完成的结果，不重发请求 |
+| Esc | 隐藏翻译窗或取消框选。框选也可右键取消 |
 
-<br/>
-<hr/>
-<div align="center">
+「快捷键设置」可以修改、清除以上四个全局键，并为翻译剪贴板、历史记录、生词本、偏好设置、暂停 / 恢复单独设键。暂停期间只保留已设置的恢复键。若出现注册冲突，请退出占用该键的程序并重新录入，或换一个组合键。
 
-<h3>中文 | <a href='./README_EN.md'>English</a> | <a href='./README_KR.md'> 한글 </a></h3>
+选中文字后按 Alt+Q。Windows 版按 Pot 和 Saladict 桌面版共用的 selection 1.2.0 源码改写。先读取当前控件的系统选区，结果为空时模拟一次 Ctrl+C，等待剪贴板更新，最多等 650 毫秒，再显示翻译窗口。已识别的密码框、经典控制台和 Windows Terminal 跳过取词。部分程序不提供选区或不允许复制，可使用「框选翻译」。
 
-<table>
-<tr>
-    <td> <img src="asset/1.png">
-    <td> <img src="asset/2.png">
-    <td> <img src="asset/3.png">
-</table>
+复制时会尝试恢复原有文字或图片，文件列表和特殊格式可能丢失，系统剪贴板历史可能留下记录。若剪贴板仅含文件列表等无法恢复的内容，跳过模拟复制。请避免在划词过程中另行复制，不要将 Ctrl+C 绑定为全局快捷键。部分编辑器无选区时会复制整行，请先选中文字再按快捷键。
 
-# 目录
+打开「输入时实时翻译」后，停止输入 650 毫秒会查询，文字提取的校对状态除外。
 
-</div>
+## 单词、短语和句子
 
--   [使用说明](#使用说明)
--   [特色功能](#特色功能)
--   [支持接口](#支持接口)
--   [插件系统](#插件系统)
--   [安装指南](#安装指南)
--   [外部调用](#外部调用)
--   [Wayland 支持](#wayland-支持)
--   [国际化](#国际化weblate)
--   [贡献者](#贡献者)
--   [感谢](#感谢)
+新装启用离线英汉词典和必应翻译。启用的在线服务会收到符合各自范围的原文。希望英语查词完全留在本机，可把必应翻译设为「仅句子」，或在「网络检测」中改为「仅离线」。
 
-<div align="center">
+| 输入 | 自动处理 |
+|---|---|
+| implement、went | 词典查询词条和可用词形，翻译服务按配置并行查询 |
+| look up、as soon as possible | 默认按短语查词，可将上限改为 2 至 8 个词 |
+| I agree、How are you?、多行文本 | 默认只交给翻译服务。离线时可点选句中单词 |
+| 学习 | 默认译成英文。启用必应词典后也可做中英反查 |
 
-# 使用说明
+- 「自动检测」在本机按 Unicode 文字类别粗选翻译方向。默认外语译简中，中文译英语。源语言由支持自动识别的服务判断，没有额外检测请求。中日同形词或缩写判断不准时，可手改本次语言和场景。
+- 原文框下的「单词 / 短语 / 句子」可纠正这次判断。词典去掉首尾引号等符号，普通翻译保留原文。词典最多接受 8 个词、100 个字符的单行词条，并受语种限制。离线 ECDICT 用于英汉，剑桥支持英汉和英英，必应词典支持中英互查。
+- 「服务设置」点服务名可选智能、仅单词、单词和短语、仅句子、全部、手动点开。也可指定某项失败时才调用备用服务。下方「单次查询」只影响本次。没有自动换站或启用第三方服务。
+- 拖动翻译卡片标题或「服务设置」中的左侧手柄可排序。聚焦手柄后也能用方向键调整顺序。停用按钮在折叠按钮左侧。点击后 3 秒内再点「确认停用」才生效，点到别处或按 Esc 取消。停用后可在服务设置恢复。长译文和错误默认预览 5 行，可改为 4 行。展开不重新请求，复制始终取完整结果。点击星标收藏，点击喇叭朗读。
 
-| 划词翻译                                             | 输入翻译                                                       | 外部调用                                                             |
-| ---------------------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------- |
-| 鼠标选中需要翻译的文本，按下设置的划词翻译快捷键即可 | 按下输入翻译快捷键呼出翻译窗口，输入待翻译文本后按下 回车 翻译 | 通过被其他软件调用实现更加方便高效的功能, 详见 [外部调用](#外部调用) |
-| <img src="asset/eg1.gif"/>                           | <img src="asset/eg2.gif"/>                                     | <img src="asset/eg3.gif"/>                                           |
+## 文字提取和发音
 
-| 剪切板监听模式                                                         | 截图 OCR                                          | 截图翻译                                         |
-| ---------------------------------------------------------------------- | ------------------------------------------------- | ------------------------------------------------ |
-| 在任意翻译面板上点击左上角图标启动剪切板监听默认，复制文字即可完成翻译 | 按下截图 OCR 快捷键后框选需要识别区域即可完成识别 | 按下截图翻译快捷键后框选需要识别区域即可完成翻译 |
-| <img src="asset/eg4.gif"/>                                             | <img src="asset/eg5.gif"/>                        | <img src="asset/eg6.gif"/>                       |
+- 框选时屏幕直接变暗，无淡入淡出，保留明亮选区和像素尺寸提示。松手识别，按 Esc 或单击右键取消。校对时可还原识别原文、选词查询、复制或重新框选。Shift+Enter 换行，Enter 翻译。遮罩深度可在「文字提取」调到 20% 至 80%。可指定 Windows OCR 语言、合并断行、清理汉字间空格和提取后自动复制。默认本机识别，不保存截图文件。
+- 「发音」默认使用 Windows 系统语音。可选英式 / 美式口音、各语言的声音、语速、音量和自动朗读范围。自动朗读默认关。词条上的「美」「英」优先使用对应口音，缺少时会尝试该语言的其他声音。请在 Windows 的「时间和语言」中为相应语言安装语音或 OCR 组件。
+- 还可选浏览器语音、插件或自定义接口。浏览器可能提供在线语音。自定义识别使用兼容 OpenAI Chat Completions 的图片输入，自定义发音使用 Audio Speech 接口。启用后相应服务会收到选区图片或朗读文本，可能计费。即使只提取不翻译，在线识别仍需要发送选区图片。
 
-</div>
+## 服务和网络检测
 
-<div align="center">
+「服务设置 → 添加内置服务」提供 26 项，包含内置 ECDICT 精简词库、5 项免密钥在线服务和 20 个需要个人凭据的预设。离线词库含 80,707 个释义词条和 28,586 个额外词形索引，不能翻译整句。
 
-# 特色功能
+- 免密钥在线服务有必应、谷歌（实验）、Yandex、必应词典和剑桥词典。接口可能限流、要求验证或发生变化。免密钥不保证免费额度和可用性。
+- 「网络检测 → 检测全部」用固定样本 hello 和 Reading is a pleasure. 检测中文结果。词典只测单词。可单独重试和试测谷歌或必应词典的另一站点。点「保存站点」才应用，不会启用已关闭的服务。
+- 可用系统代理、直连、手动 HTTP / HTTPS / SOCKS5 / SOCKS5H 或仅离线。手动代理只填主机和端口，例如 socks5h://127.0.0.1:1080。离线模式不发起新的在线服务或插件请求，可用本机词典、Windows OCR 和本地语音。
+- 「服务设置 → 添加内置服务 → DeepL API」支持自定义翻译地址。留空时，密钥以 `:fx` 结尾用 Free，其余用 Pro。填站点根地址或 `/v2` 时自动补全为 `/v2/translate`，其他路径按完整接口处理。使用 DeepL 官方请求格式和 `DeepL-Auth-Key` 认证。仅向可信站点发送密钥，更换地址后须重新填写密钥。DeepLX 仍从「自定义服务」中选择。
+- 升级或导入旧备份时会略过已移除的预设。若某服务仅在已移除的主服务失败后调用，该服务改为手动查询。历史和收藏保留。
+- 云端和 AI 预设使用自己的 API 凭据与额度。OpenAI 支持 Chat 和 Responses，API 计费独立于 ChatGPT 订阅。服务编辑页的「测试连接」用 hello 查询，可能计费。可按供应商修改模型、提示词、温度和流式显示。完整结果才会进入缓存和历史。
+- 「自定义服务」可添加多份兼容 Chat、Responses、Claude Messages、Gemini、DeepLX 或 JSON POST 的接口。填写完整 HTTPS 地址，本机可用 HTTP。密钥填在专用栏。更改协议或地址后请重填。JSON 请求体示例为 `{"q":"{text}","source":"{source}","target":"{target}"}`，响应为 `{"data":[{"text":"你好"}]}` 时，结果路径填 `/data/0/text`。
+- 可导入可信的 Pot / Saladict 轻量脚本插件。仅支持不超过 1 MiB、根目录有 info.json 和 main.js 的 .potext 包，涵盖翻译、文字提取、发音和收藏的部分接口。授权单一站点后才允许访问该站点。依赖文件系统、数据库、外部程序、Node、完整浏览器环境或多个站点的插件暂不支持。插件自行处理输入和授权字段，只安装了解来源的脚本。
 
-</div>
+## 生词本、备份与卸载
 
--   [x] 多接口并行翻译 ([支持接口](#支持接口))
--   [x] 多接口文字识别 ([支持接口](#支持接口))
--   [x] 多接口语音合成 ([支持接口](#支持接口))
--   [x] 导出到生词本 ([支持接口](#支持接口))
--   [x] 外部调用 ([详情](#外部调用))
--   [x] 支持插件系统 ([插件系统](#插件系统))
--   [x] 支持所有 PC 平台 (Windows, macOS, Linux)
--   [x] 支持 Wayland (在 KDE、Gnome 以及 Hyprland 上测试)
--   [x] 多语言支持
+- 「翻译设置」可开启「收藏选词时保留原句」。在原文框里选词再收藏时，保存附近的一小段原句。生词本使用紧凑卡片，点击词头展开或收起释义。支持搜索、隐藏释义自测、发音和导出当前筛选结果。CSV 仅在有原句时增加该列。Anki TXT 使用制表符分隔，允许 HTML，正面是原文，背面合并释义和原句。
+- 历史默认关闭。开启后在本机最多保留 1,000 条，另有总长度限制。每页显示 20 条，点击记录可查看、复制、朗读、编辑或删除。编辑只更新本机历史。清空历史不影响生词本。
+- 「常规设置」可导出和合并配置。密钥栏、代理、插件、语音与识别接口、历史及生词不随配置导出。请求模板和提示词会导出，请勿把密钥写在其中。导入只选可信的文件，快捷键可选恢复。新导入的自定义服务、地址已改变的 DeepL API 和未配凭据的服务需手动启用。
+- 从托盘退出后，运行程序目录下的 `uninstall.exe`。安装版也可从 Windows「已安装的应用」卸载。选择「否」保留个人数据与凭据，选择「是」清除本份 pico 的数据、插件与关联凭据。取消不删除文件。导出目录 picoExports 和无关文件保留。请勿把私人文件放进 picoData/WebView。卸载不移除系统 WebView2。
 
-<div align="center">
+## 致谢与许可
 
-# 支持接口
+感谢 [Pot](https://github.com/pot-app/pot-desktop) 和 [Saladict](https://github.com/allentown521/saladict) 的开源实现和交互设计。Windows 划词逻辑改编自 [Selection 1.2.0](https://github.com/pot-app/Selection)，离线英汉词库来自 [ECDICT](https://github.com/skywind3000/ECDICT)。感谢 Tauri、Svelte 及各项目贡献者。
 
-</div>
+pico 是独立维护的衍生项目，遵循 [GPL-3.0](LICENSE)。第三方数据、图标和代码保留各自许可。详见[词库说明](desktop/src-tauri/services/dictionary/README.md)和发行包的 `licenses` 目录。
 
-## 翻译
+## 开发
 
--   [x] [OpenAI](https://platform.openai.com/)
--   [x] [智谱 AI](https://www.zhipuai.cn/)
--   [x] [Gemini Pro](https://gemini.google.com/)
--   [x] [Ollama](https://www.ollama.com/) (离线)
--   [x] [阿里翻译](https://www.aliyun.com/product/ai/alimt)
--   [x] [百度翻译](https://fanyi.baidu.com/)
--   [x] [彩云小译](https://fanyi.caiyunapp.com/)
--   [x] [腾讯翻译君](https://fanyi.qq.com/)
--   [x] [腾讯交互翻译](https://transmart.qq.com/)
--   [x] [火山翻译](https://translate.volcengine.com/)
--   [x] [小牛翻译](https://niutrans.com/)
--   [x] [Google](https://translate.google.com)
--   [x] [Bing](https://learn.microsoft.com/zh-cn/azure/cognitive-services/translator/)
--   [x] [Bing 词典](https://www.bing.com/dict)
--   [x] [DeepL](https://www.deepl.com/)
--   [x] [有道翻译](https://ai.youdao.com/)
--   [x] [剑桥词典](https://dictionary.cambridge.org/)
--   [x] [Yandex](https://translate.yandex.com/)
--   [x] [Lingva](https://github.com/TheDavidDelta/lingva-translate) ([插件](https://github.com/pot-app/pot-app-translate-plugin-template))
--   [x] [Tatoeba](https://tatoeba.org/) ([插件](https://github.com/pot-app/pot-app-translate-plugin-tatoeba))
--   [x] [ECDICT](https://github.com/skywind3000/ECDICT) ([插件](https://github.com/pot-app/pot-app-translate-plugin-ecdict))
-
-更多接口支持见 [插件系统](#插件系统)
-
-## 文字识别
-
--   [x] 系统 OCR (离线)
-    -   [x] [Windows.Media.OCR](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr.ocrengine?view=winrt-22621) on Windows
-    -   [x] [Apple Vision Framework](https://developer.apple.com/documentation/vision/recognizing_text_in_images) on MacOS
-    -   [x] [Tesseract OCR](https://github.com/tesseract-ocr) on Linux
--   [x] [Tesseract.js](https://tesseract.projectnaptha.com/) (离线)
--   [x] [百度](https://ai.baidu.com/tech/ocr/general)
--   [x] [腾讯](https://cloud.tencent.com/product/ocr-catalog)
--   [x] [火山](https://www.volcengine.com/product/OCR)
--   [x] [迅飞](https://www.xfyun.cn/services/common-ocr)
--   [x] [腾讯图片翻译](https://cloud.tencent.com/document/product/551/17232)
--   [x] [百度图片翻译](https://fanyi-api.baidu.com/product/22)
--   [x] [Simple LaTeX](https://simpletex.cn/)
--   [x] [OCRSpace](https://ocr.space/) ([插件](https://github.com/pot-app/pot-app-recognize-plugin-template))
--   [x] [Rapid](https://github.com/RapidAI/RapidOcrOnnx) (离线 [插件](https://github.com/pot-app/pot-app-recognize-plugin-rapid))
--   [x] [Paddle](https://github.com/hiroi-sora/PaddleOCR-json) (离线 [插件](https://github.com/pot-app/pot-app-recognize-plugin-paddle))
-
-更多接口支持见 [插件系统](#插件系统)
-
-## 语音合成
-
--   [x] [Lingva](https://github.com/thedaviddelta/lingva-translate)
-
-更多接口支持见 [插件系统](#插件系统)
-
-## 生词本
-
--   [x] [Anki](https://apps.ankiweb.net/)
--   [x] [欧路词典](https://dict.eudic.net/)
--   [x] [有道](https://www.youdao.com/) ([插件](https://github.com/pot-app/pot-app-collection-plugin-youdao))
--   [x] [扇贝](https://web.shanbay.com/web/main) ([插件](https://github.com/pot-app/pot-app-collection-plugin-shanbay))
-
-更多接口支持见 [插件系统](#插件系统)
-
-<div align="center">
-
-# 插件系统
-
-</div>
-
-软件内置接口数量有限，但是您可以通过插件系统来扩展软件的功能。
-
-## 插件安装
-
-你可以在 [Plugin List](https://pot-app.com/plugin.html) 查找你需要的插件，然后前往插件仓库下载插件。
-
-pot 插件的扩展名为 `.potext`, 下载得到`.potext`文件之后， 在 偏好设置-服务设置-添加外部插件-安装外部插件 选择对应的 `.potext` 即可安装成功，添加到服务列表中即可像内置服务一样正常使用了。
-
-### 故障排除
-
--   找不到指定的模块 (Windows)
-
-    出现类似这样的报错是因为系统缺少 C++库，前往[这里](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170#visual-studio-2015-2017-2019-and-2022)安装即可解决问题。
-
--   不是有效的 Win32 应用程序 (Windows)
-
-    出现类似这样的报错说明你没有下载对应系统或者架构的插件，前往插件仓库下载正确的插件即可解决问题。
-
-## 插件开发
-
-在 [Plugin List](https://pot-app.com/plugin.html) 中的 [模板](https://pot-app.com/plugin.html#%E6%A8%A1%E6%9D%BF) 章节提供了各种插件的开发模板，具体的开发文档请查看对应的模板仓库。
-
-<div align="center">
-
-# 安装指南
-
-</div>
-
-## Windows
-
-### 通过 Winget 安装
-
-```powershell
-winget install Pylogmon.pot
-```
-
-### 手动安装
-
-1. 在 [Release](https://github.com/pot-app/pot-desktop/releases/latest) 页面下载最新 `exe` 安装包。
-
-    - 64 位机器下载 `pot_{version}_x64-setup.exe`
-    - 32 位机器下载 `pot_{version}_x86-setup.exe`
-    - arm64 机器下载 `pot_{version}_arm64-setup.exe`
-
-2. 双击安装包进行安装。
-
-### 故障排除
-
--   启动后没有界面，点击托盘图标没有反应
-
-    检查是否卸载/禁用了 WebView2，如果卸载/禁用了 WebView2，请手动安装 WebView2 或将其恢复。
-
-    如果是企业版系统不方便安装或无法安装 WebView2，请尝试在 [Release](https://github.com/pot-app/pot-desktop/releases/latest) 下载内置 WebView2 的版本 `pot_{version}_{arch}_fix_webview2_runtime-setup.exe`
-
-    若问题仍然存在请尝试使用 Windows7 兼容模式启动。
-
-## MacOS
-
-### 通过 Brew 安装
-
-1. 添加我们的 tap:
-
-```bash
-brew tap pot-app/homebrew-tap
-```
-
-2. 安装 pot:
-
-```bash
-brew install --cask pot
-```
-
-3. 更新 pot
-
-```bash
-brew upgrade --cask pot
-```
-
-### 手动安装
-
-1. 从 [Release](https://github.com/pot-app/pot-desktop/releases/latest) 页面下载最新的 `dmg` 安装包。（如果您使用的是 M1 芯片，请下载名为`pot_{version}_aarch64.dmg`的安装包，否则请下载名为`pot_{version}_x64.dmg`的安装包）
-2. 双击下载的文件后将 pot 拖入 Applications 文件夹即可完成安装。
-
-### 故障排除
-
--   由于开发者无法验证，“pot”无法打开。
-
-    点击 取消 按钮，然后去 设置 -> 隐私与安全性 页面，点击 仍要打开 按钮，然后在弹出窗口里点击 打开 按钮即可，以后打开 pot 就再也不会有任何弹窗告警了
-
-    如果在 隐私与安全性 中找不到以上选项，或启动时提示文件损坏。打开 Terminal.app，并输入以下命令，然后重启 pot 即可：
-
-    ```bash
-    sudo xattr -d com.apple.quarantine /Applications/pot.app
-    ```
-
--   如果每次打开时都遇到辅助功能权限提示，或者无法进行划词翻译，请前往设置 -> 隐私与安全 -> 辅助功能，移除 “pot”，并重新添加 “pot”。
-
-## Linux
-
-### Debian/Ubuntu
-
-1. 从 [Release](https://github.com/pot-app/pot-desktop/releases/latest) 页面下载最新的对应架构的 `deb` 安装包。
-
-2. 使用 `apt-get` 进行安装
-
-    ```bash
-    sudo apt-get install ./pot_{version}_amd64.deb
-    ```
-
-### Arch/Manjaro
-
-> [!WARNING]
-> 在最新版本的 [Webkit2Gtk](https://archlinux.org/packages/extra/x86_64/webkit2gtk) (2.42.0) 中，由于 Nvidia 专有驱动未完全实现 DMABUF，将导致无法启动和崩溃的情况发生。<br>
-> 请降级或在 `/etc/environment` （或者其他设置环境变量的地方）中加入 `WEBKIT_DISABLE_DMABUF_RENDERER=1` 环境变量关闭 DMABUF 的使用。
-
-1. 在 [AUR](https://aur.archlinux.org/packages?O=0&K=pot-translation) 查看
-
-使用 `AUR helper` 安装：
-
-```bash
-yay -S pot-translation # 或 pot-translation-bin
-
-# paru -S pot-translation # 或 pot-translation-bin
-```
-
-2. 如果你使用 `archlinuxcn` 源，可以直接使用 pacman 安装
-
-```bash
-sudo pacman -S pot-translation
-```
-
-### Flatpak
-
-> [!WARNING]
-> Flatpak 版本缺失托盘图标。
-
-<a href='https://flathub.org/apps/com.pot_app.pot'>
-    <img width='240' alt='Download on Flathub' src='https://flathub.org/api/badge?locale=zh-Hans'/>
-</a>
-
-<div align="center">
-
-# 外部调用
-
-</div>
-
-Pot 提供了完整的 HTTP 接口，以便可以被其他软件调用。您可以通过向 `127.0.0.1:port` 发送 HTTP 请求来调用 pot，其中的`port`是 pot 监听的端口号，默认为`60828`,可以在软件设置中进行更改。
-
-## API 文档:
-
-```bash
-POST "/" => 翻译指定文本(body为需要翻译的文本),
-GET "/config" => 打开设置,
-POST "/translate" => 翻译指定文本(同"/"),
-GET "/selection_translate" => 划词翻译,
-GET "/input_translate" => 输入翻译,
-GET "/ocr_recognize" => 截图OCR,
-GET "/ocr_translate" => 截图翻译,
-GET "/ocr_recognize?screenshot=false" => 截图OCR(不使用软件内截图),
-GET "/ocr_translate?screenshot=false" => 截图翻译(不使用软件内截图),
-GET "/ocr_recognize?screenshot=true" => 截图OCR,
-GET "/ocr_translate?screenshot=true" => 截图翻译,
-```
-
-## 示例：
-
--   调用划词翻译：
-
-    如果想要调用 pot 划词翻译，只需向`127.0.0.1:port`发送请求即可。
-
-    例如通过 curl 发送请求：
-
-    ```bash
-    curl "127.0.0.1:60828/selection_translate"
-    ```
-
-## 不使用软件内截图
-
-这一功能可以让您在不使用软件内截图的情况下调用截图 OCR/截图翻译功能，这样您就可以使用您喜欢的截图工具来截图了，也可以解决在某些平台下 pot 自带的截图无法使用的问题。
-
-### 调用流程
-
-1. 使用其他截图工具截图
-2. 将截图保存在 `$CACHE/com.pot-app.desktop/pot_screenshot_cut.png`
-3. 向`127.0.0.1:port/ocr_recognize?screenshot=false`发送请求即可调用成功
-
-> `$CACHE`为系统缓存目录，例如在 Windows 上为`C:\Users\{用户名}\AppData\Local\com.pot-app.desktop\pot_screenshot_cut.png`
-
-### 示例
-
-在 Linux 下调用 Flameshot 进行截图 OCR:
-
-```bash
-rm ~/.cache/com.pot-app.desktop/pot_screenshot_cut.png && flameshot gui -s -p ~/.cache/com.pot-app.desktop/pot_screenshot_cut.png && curl "127.0.0.1:60828/ocr_recognize?screenshot=false"
-```
-
-## 现有用法 (快捷划词翻译)
-
-### SnipDo (Windows)
-
-1. 从 [Microsoft Store](https://apps.microsoft.com/store/detail/snipdo/9NPZ2TVKJVT7) 下载安装 SnipDo。
-2. 从 [Release](https://github.com/pot-app/pot-desktop/releases/latest) 下载 pot 的 SnipDo 扩展 (pot.pbar)
-3. 双击下载的扩展文件完成安装。
-4. 选中文字，可以看到弹出的 SnipDo 工具条，点击翻译按钮即可翻译。
-
-### PopClip (MacOS)
-
-1. 从 [App Store](https://apps.apple.com/us/app/popclip/id445189367?mt=12) 下载安装 PopClip
-2. 从 [Release](https://github.com/pot-app/pot-desktop/releases/latest) 下载 pot 的 PopClip 扩展 (pot.popclipextz)
-3. 双击下载的扩展文件完成安装。
-4. 在 PopClip 的扩展中启用 pot 扩展，选中文本即可点击翻译。
-
-### Starry (Linux)
-
-> Starry 目前仍处于开发阶段，因此您只能手动编译它。
-
-Github: [ccslykx/Starry](https://github.com/ccslykx/Starry)
-
-<div align="center">
-
-# Wayland 支持
-
-</div>
-
-由于各大发行版对于 Wayland 的支持程度不同，所以 pot 本身没法做到特别完美的支持，这里可以提供一些常见问题的解决方案，通过合理的设置之后，pot 也可以在 Wayland 下完美运行。
-
-## 快捷键无法使用
-
-由于 Tauri 的快捷键方案并没有支持 Wayland，所以 pot 应用内的快捷键设置在 Wayland 下无法使用。 您可以设置系统快捷用 curl 发送请求来触发 pot，详见[外部调用](#外部调用)
-
-## 截图无法使用
-
-在一些纯 Wayland 桌面环境/窗口管理器(如 Hyprland)上，pot 内置的截图无法使用，这时可以通过使用其他截图工具代替，详见 [不使用软件内截图](#不使用软件内截图)
-
-下面给出在 Hyprland 下的配置示例(通过 grim 和 slurp 实现截图)：
-
-```conf
-bind = ALT, X, exec, grim -g "$(slurp)" ~/.cache/com.pot-app.desktop/pot_screenshot_cut.png && curl "127.0.0.1:60828/ocr_recognize?screenshot=false"
-bind = ALT, C, exec, grim -g "$(slurp)" ~/.cache/com.pot-app.desktop/pot_screenshot_cut.png && curl "127.0.0.1:60828/ocr_translate?screenshot=false"
-```
-
-其他桌面环境/窗口管理器也是类似的操作
-
-## 划词翻译窗口跟随鼠标位置
-
-由于目前 pot 在 Wayland 下还无法获取到正确的鼠标坐标，所以内部的实现无法工作。 对于某些桌面环境/窗口管理器，可以通过设置窗口规则来实现窗口跟随鼠标位置，这里以 Hyprland 为例：
-
-```conf
-windowrulev2 = float, class:(pot), title:(Translator|OCR|PopClip|Screenshot Translate) # Translation window floating
-windowrulev2 = move cursor 0 0, class:(pot), title:(Translator|PopClip|Screenshot Translate) # Translation window follows the mouse position.
-```
-
-<div align="center">
-
-# 国际化([Weblate](https://hosted.weblate.org/engage/pot-app/))
-
-[![](https://hosted.weblate.org/widget/pot-app/pot-desktop/svg-badge.svg)](https://hosted.weblate.org/engage/pot-app/)
-
-[![](https://hosted.weblate.org/widget/pot-app/pot-desktop/zh_Hans/multi-auto.svg)](https://hosted.weblate.org/engage/pot-app/)
-
-</div>
-
-<div align="center">
-
-# 贡献者
-
-</div>
-
-<img src="https://github.com/pot-app/.github/blob/master/pot-desktop-contributions.svg?raw=true" width="100%"/>
-
-## 手动编译
-
-### 环境要求
-
-Node.js >= 18.0.0
-
-pnpm >= 8.5.0
-
-Rust >= 1.80.0
-
-### 开始编译
-
-1. Clone 仓库
-
-    ```bash
-    git clone https://github.com/pot-app/pot-desktop.git
-    ```
-
-2. 安装依赖
-
-    ```bash
-    cd pot-desktop
-    pnpm install
-    ```
-
-3. 安装依赖(仅 Linux 需要)
-
-    ```bash
-    sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.0-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libxcb1 libxrandr2 libdbus-1-3
-    ```
-
-4. 开发调试
-
-    ```bash
-    pnpm tauri dev # Run the app in development mode
-    ```
-
-5. 打包构建
-    ```bash
-    pnpm tauri build # Build into installation package
-    ```
-
-<div align="center">
-
-# 感谢
-
-</div>
-
--   [Bob](https://github.com/ripperhe/Bob) 灵感来源
--   [bob-plugin-openai-translator](https://github.com/yetone/bob-plugin-openai-translator) OpenAI 接口参考
--   [@uiYzzi](https://github.com/uiYzzi) 实现思路
--   [@Lichenkass](https://github.com/Lichenkass) 维护 Deepin 应用商店中的 pot
--   [Tauri](https://github.com/tauri-apps/tauri) 好用的 GUI 框架
-
-<div align="center">
+[构建与测试](desktop/README.md) · [开发记录](docs/development.md)

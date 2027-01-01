@@ -1,5 +1,6 @@
 <script lang="ts">
     import { onMount } from 'svelte';
+    import { version } from '../package.json';
     import { getCurrentWindow } from '@tauri-apps/api/window';
     import { invoke } from '@tauri-apps/api/core';
     import {
@@ -13,14 +14,18 @@
         Minus,
         X,
         Square,
-        Trash2,
-        Search,
+        ScanText,Volume2,Activity,
     } from '@lucide/svelte';
-    import { backup, parseBackup, mergeBackup, csv, anki } from './backup';
+    import { backup, parseBackup, mergeBackup, csv, anki,supportedHotkeyCount } from './backup';
     import { languages } from './reader';
     import Services from './Services.svelte';
-    import { serviceName } from './services';
-    import { vocabulary, saveWords, speak, load, save, readHistory } from './preferences';
+    import { plugins } from './services';
+    import { vocabulary, saveWords, load, save } from './preferences';
+    import HistoryList from './HistoryList.svelte';
+    import WordShelf from './WordShelf.svelte';
+    import MediaSettings from './MediaSettings.svelte';
+    import Network from './Network.svelte';
+    import {stop,speechError} from './speech';
     const win = getCurrentWindow();
     const pages = [
         ['常规设置', LayoutGrid],
@@ -29,18 +34,83 @@
         ['服务设置', Puzzle],
         ['历史记录', History],
         ['生词本', Star],
+        ['文字提取',ScanText],
+        ['发音',Volume2],
+        ['网络检测',Activity],
         ['关于', Info],
     ] as const;
     let tab = $state(3);
     let prefs = $state(load());
+    let startup = $state(false), changingStartup = $state(false), startupError = $state('');
+    let checking = $state(false), updateMessage = $state('');
+    async function setStartup(enabled: boolean | null) {
+        changingStartup = true;
+        startupError = '';
+        try {
+            startup = await invoke<boolean>('startup', { enabled });
+        } catch (err) {
+            startupError = String(err);
+        } finally {
+            changingStartup = false;
+        }
+    }
+    async function checkUpdate() {
+        if (checking || prefs.network === 'offline') return;
+        checking = true;
+        updateMessage = '';
+        try {
+            const result = await invoke<{version:string; newer:boolean}>('check_update', {network: prefs.network});
+            updateMessage = result.newer ? '发现新版本 '+result.version+'，请前往 GitHub 发布页下载。' : '已是最新版本';
+        } catch (err) {
+            updateMessage = String(err);
+        } finally {
+            checking = false;
+        }
+    }
+    async function openReleases() {
+        try { await invoke('open_releases'); }
+        catch (err) { problem = String(err); }
+    }
     let problem = $state('');
     let hotkeys = $state<string[]>([]);
     let edited = $state(-1);
-    let records = $state(readHistory());
+    let paused=$state(false),active=$state<boolean[]>([]);
+    const commands=['划词翻译','输入翻译','文字提取','截图翻译','翻译剪贴板','历史记录','生词本','偏好设置','暂停 / 恢复'];
+    function navigate(i:number){
+        if(i<0||i>=pages.length)return;
+        stop();
+        tab=i;
+        pending=undefined;
+        notice=search=problem='';
+        edited=-1;
+        document.querySelector('main')?.scrollTo(0,0);
+    }
+    async function navigatePending(){
+        const name=await invoke<string|null>('take_page');
+        if(name)navigate(pages.findIndex(p=>p[0]===name));
+    }
+    async function status(){
+        const result=await invoke<{active:boolean[];paused:boolean}>('shortcut_status');
+        active=result.active;
+        paused=result.paused;
+        if(paused)edited=-1;
+    }
     let words = $state(vocabulary());
+    let collectors=$derived(plugins(prefs.configs,'collection'));
+    async function collect(id:string,word:(typeof words)[number]){
+        if(working||prefs.network==='offline')return;
+        const item=prefs.configs[id];
+        if(!confirm('将此条原文和释义发送给 '+item.name+(item.url?' ('+item.url+')':'')+'？'))return;
+        working=true;problem=notice='';
+        try{
+            await invoke('collect_word',{provider:id,config:{...item,network:prefs.network},text:word.text,result:word.result});
+            notice='已发送到 '+item.name;
+        }catch(e){problem=String(e)}
+        finally{working=false}
+    }
     let hideAnswers = $state(false);
     let search = $state('');
-    let filtered = $derived(words.filter((w) => (w.text + w.result).toLowerCase().includes(search.toLowerCase())));
+    let filtered = $derived(words.filter((w) => (w.text + w.result + (w.context||'')).toLowerCase().includes(search.toLowerCase())));
     let notice = $state('');
     let working = $state(false);
     let pending = $state<ReturnType<typeof parseBackup>>();
@@ -84,7 +154,7 @@
             const merged = mergeBackup(prefs, pending);
             if (restoreKeys) {
                 await invoke('restore_hotkeys', { next: pending.hotkeys });
-                hotkeys = [...pending.hotkeys];
+                hotkeys = await invoke<string[]>('hotkeys');await status();
             }
             save(merged);
             prefs = merged;
@@ -101,13 +171,12 @@
         save(prefs);
     }
     function update(e: StorageEvent) {
-        if (e.key === 'preferences') prefs = load();
-        if (e.key === 'history') records = readHistory();
+        if (e.key === 'preferences') {
+            const next=load();
+            if(next.network!==prefs.network||next.speechMode!==prefs.speechMode)stop();
+            prefs=next;
+        }
         if (e.key === 'vocabulary') words = vocabulary();
-    }
-    function remove(item: (typeof records)[number]) {
-        records = records.filter((r) => r !== item);
-        localStorage.history = JSON.stringify(records);
     }
     async function capture(event: KeyboardEvent, i: number) {
         if (edited !== i) return;
@@ -130,17 +199,28 @@
         ]
             .filter(Boolean)
             .join('+');
-        edited = -1;
+        await setHotkey(i,combo);
+    }
+    async function setHotkey(i:number,combo:string){
+        edited=-1;
+        if(working||paused)return;
+        working=true;
         try {
             await invoke('set_hotkey', { index: i, key: combo });
             hotkeys[i] = combo;
             problem = '';
         } catch (e) {
             problem = String(e);
-        }
+        }finally{working=false;await status()}
     }
     onMount(() => {
+        void setStartup(null);
         void invoke<string[]>('hotkeys').then((v) => (hotkeys = v));
+        const pending=win.listen('settings-page',navigatePending);
+        const changes=win.listen('shortcut-status',status);
+        void pending.then(navigatePending);
+        void changes.then(status);
+        return ()=>{stop();void pending.then(f=>f());void changes.then(f=>f())};
     });
 </script>
 
@@ -155,8 +235,8 @@
             data-tauri-drag-region
         >
             <img
-                src="/icon.svg"
-                alt="Pot"
+                src="/icon.png"
+                alt="pico"
                 draggable="false"
             />
         </div>
@@ -164,20 +244,13 @@
             <button
                 disabled={working}
                 class={tab === i ? 'current' : ''}
-                onclick={() => {
-                    tab = i;
-                    pending = undefined;
-                    notice = '';
-                    search = '';
-                    edited = -1;
-                    problem = '';
-                }}><Icon />{name}</button
+                onclick={()=>navigate(i)}><Icon />{name}</button
             >
         {/each}
     </aside>
     <div class="pane">
         <header data-tauri-drag-region>
-            <span data-tauri-drag-region>{pages[tab][0]}</span><span
+            <span data-tauri-drag-region>{pages[tab][0]}</span><small data-tauri-drag-region>pico {version}</small><span
                 class="grow"
                 data-tauri-drag-region
             ></span>
@@ -195,7 +268,19 @@
             >
         </header>
         <main>
+            {#if $speechError}<div class="speech-alert" role="alert">{$speechError}</div>{/if}
             {#if tab === 0}
+                <section>
+                    <h2>启动</h2>
+                    <label>开机自启动<input type="checkbox" checked={startup} disabled={changingStartup}
+                        onchange={(e) => {
+                            const enabled = e.currentTarget.checked;
+                            e.currentTarget.checked = startup;
+                            void setStartup(enabled);
+                        }} /></label>
+                    {#if startupError}<p class="error">{startupError}</p>
+                    {:else}<p>登录 Windows 后在托盘运行。只启动当前这份 pico。</p>{/if}
+                </section>
                 <section>
                     <h2>界面</h2>
                     <label
@@ -232,17 +317,7 @@
                     >
                 </section>
                 <section>
-                    <h2>朗读与数据</h2>
-                    <label
-                        >系统朗读速度　{prefs.rate} ×<input
-                            type="range"
-                            min="0.5"
-                            max="2"
-                            step="0.1"
-                            bind:value={prefs.rate}
-                            onchange={persist}
-                        /></label
-                    >
+                    <h2>本机数据</h2>
                     <label
                         >在本机保存翻译历史<input
                             type="checkbox"
@@ -256,7 +331,7 @@
                     <h2>配置备份</h2>
                     <p>
                         导出偏好、快捷键和服务配置到程序旁的
-                        PotExports。密钥栏、历史与生词不导出。自定义请求体和提示词会原样保存。
+                        picoExports。密钥栏、代理、插件、语音与识别接口、历史和生词不导出。自定义请求体和提示词会原样保存。
                     </p>
                     <input
                         hidden
@@ -268,7 +343,7 @@
                     <div class="actions">
                         <button
                             class="soft"
-                            disabled={working || hotkeys.length !== 4}
+                            disabled={working || !supportedHotkeyCount(hotkeys.length)}
                             onclick={() => exportFile('settings')}>导出配置</button
                         >
                         <button
@@ -284,11 +359,11 @@
                         <label
                             >同时恢复快捷键<input
                                 type="checkbox"
-                                disabled={working || pending.hotkeys.includes('')}
+                                disabled={working || paused}
                                 bind:checked={restoreKeys}
                             /></label
                         >
-                        {#if restoreKeys}<p>{pending.hotkeys.join(' · ')}</p>{/if}
+                        {#if restoreKeys}<p>{pending.hotkeys.map(k=>k||'未设置').join(' · ')}</p>{/if}
                         <div class="actions">
                             <button
                                 disabled={working}
@@ -332,137 +407,70 @@
                     >
                     <p>开启后停止输入 650 毫秒即并行请求已启用的服务，可能产生额外费用。</p>
                 </section>
+                <section>
+                    <h2>单词、短语和句子</h2>
+                    <label>英文短语最多包含<select bind:value={prefs.phraseLimit} onchange={()=>queueMicrotask(persist)}>{#each [2,3,4,5,6,7,8] as n}<option value={n}>{n} 个词</option>{/each}</select></label>
+                    <p>默认查词典和翻译单词、短语。句子只走翻译。句末标点、换行和常见英文句型优先判断为句子。中文四字以内通常按词条处理。</p>
+                    <label>收藏选词时保留原句<input type="checkbox" bind:checked={prefs.keepContext} onchange={()=>queueMicrotask(persist)}/></label>
+                    <p>在翻译窗的原文框里选中一个词，按 Ctrl+Enter 查询，Alt+← 返回。开启后会保存选词附近的原句片段，导出时一并带上。</p>
+                    <p>例如 look up 算短语，How are you 算句子。可在翻译窗改本次判断，或按服务选择适用范围。</p>
+                    <div class="actions"><button class="soft" onclick={()=>navigate(3)}>按服务设置</button></div>
+                </section>
             {:else if tab === 2}
                 <section>
                     <h2>全局快捷键</h2>
-                    {#each ['划词翻译', '输入翻译', '截图取字（仅本机）', '截图翻译'] as label, i}
+                    {#if paused}<p class="error">快捷键已暂停。{hotkeys[8]&&active[8]?'按 '+hotkeys[8]+' 或从托盘菜单恢复。':'请从托盘菜单恢复。'}</p>{/if}
+                    {#each commands as label,i}
                         <div class="row">
-                            {label}<button
-                                class="key"
-                                onkeydown={(e) => capture(e, i)}
-                                onblur={() => (edited = -1)}
-                                onclick={() => {
-                                    edited = i;
-                                    problem = '';
-                                }}>{edited === i ? '请按组合键…' : hotkeys[i] || '注册失败，点击修改'}</button
-                            >
+                            {label}<span class="grow"></span>
+                            {#if hotkeys[i]&&active[i]===false&&!paused}<small class="error">注册冲突</small>{/if}
+                            <button class="key" disabled={working||paused||!hotkeys.length} aria-label={label+'快捷键'}
+                                onkeydown={e=>capture(e,i)}
+                                onblur={()=>edited=-1}
+                                onclick={()=>{edited=i;problem=''}}>{edited===i?'请按组合键…':hotkeys[i]||'未设置'}</button>
+                            <button title={'清除'+label+'快捷键'} disabled={working||paused||!hotkeys[i]} onclick={()=>setHotkey(i,'')}><X/></button>
                         </div>
                     {/each}
-                    <p>
-                        框选截图使用 Windows
-                        OCR。取字仅在本机识别，截图翻译会将识别出的文字交给已启用的服务。点击按键框后按新组合键，Esc
-                        取消。与原版 Pot 同时运行时，请使用不同的组合键。
-                    </p>
+                    <p>点击按键框后按新组合键，Esc 取消，右侧 × 解除绑定。划词翻译在未取到选区时打开空白输入框。只有主动选择「翻译剪贴板」才会读取剪贴板原文。</p>
                 </section>
             {:else if tab === 3}
-                <Services {prefs} />
+                <Services {prefs} diagnostics={()=>navigate(8)} />
             {:else if tab === 4}
-                <section>
-                    <h2>历史记录</h2>
-                    <div class="row">
-                        <Search /><input
-                            type="search"
-                            placeholder="搜索原文或译文"
-                            bind:value={search}
-                        />
-                        <button
-                            disabled={!records.length}
-                            onclick={() => {
-                                if (confirm('确定清空所有历史记录？')) {
-                                    records = [];
-                                    localStorage.removeItem('history');
-                                }
-                            }}>清空历史</button
-                        >
-                    </div>
-                    {#each records.filter((r) => (r.text + r.result)
-                            .toLowerCase()
-                            .includes(search.toLowerCase())) as item}
-                        <article>
-                            <div class="row">
-                                <small
-                                    >{serviceName(item.provider, prefs.configs)} · {new Date(
-                                        item.time
-                                    ).toLocaleString()}</small
-                                ><button
-                                    title="移除记录"
-                                    onclick={() => remove(item)}><Trash2 /></button
-                                >
-                            </div>
-                            <p>{item.text}</p>
-                            {item.result}
-                        </article>
-                    {:else}<p>{prefs.history ? '没有匹配的记录' : '本机记录已关闭。在常规设置中可开启。'}</p>{/each}
-                </section>
+                <HistoryList {prefs}/>
             {:else if tab === 5}
-                <section>
-                    <div class="row">
-                        <Search /><input
-                            placeholder="搜索生词或释义"
-                            type="search"
-                            bind:value={search}
-                        /><label
-                            >隐藏释义<input
-                                type="checkbox"
-                                bind:checked={hideAnswers}
-                            /></label
-                        >
-                    </div>
-                    <div class="row">
-                        <small>当前 {filtered.length} / {words.length} 条</small><span class="grow"></span>
-                        <button
-                            class="soft"
-                            disabled={!filtered.length || working}
-                            onclick={() => exportFile('csv')}>导出 CSV</button
-                        >
-                        <button
-                            class="soft"
-                            disabled={!filtered.length || working}
-                            onclick={() => exportFile('anki')}>导出 Anki</button
-                        >
-                    </div>
-                    <p>隐藏释义后点击原文查看答案。导出仅包含当前筛选结果。</p>
-                    {#if notice}<p
-                            class="ok"
-                            role="status"
-                        >
-                            {notice}
-                        </p>{/if}
-                    {#key hideAnswers}
-                        {#each filtered as word (word.time)}
-                            <article>
-                                <div class="row">
-                                    <small>{word.name} · {new Date(word.time).toLocaleDateString()}</small>
-                                    <span class="grow"></span><button
-                                        onclick={() => speak(word.text, 'auto', prefs.rate)}>朗读</button
-                                    >
-                                    <button
-                                        title="移出生词本"
-                                        onclick={() => {
-                                            words = words.filter((w) => w !== word);
-                                            saveWords(words);
-                                        }}><Trash2 /></button
-                                    >
-                                </div>
-                                <details open={!hideAnswers}>
-                                    <summary>{word.text}</summary>
-                                    <p>{word.result}</p>
-                                </details>
-                            </article>
-                        {:else}<p>
-                                {words.length ? '没有匹配的词条' : '点击翻译卡片下方的星标收藏单词与释义。'}
-                            </p>{/each}
-                    {/key}
-                </section>
+                <WordShelf {prefs} {filtered} total={words.length} bind:search bind:hideAnswers
+                    {collectors} {working} {notice} {collect} {exportFile}
+                    remove={(word) => {
+                        words = words.filter((w) => w !== word);
+                        saveWords(words);
+                    }}/>
+            {:else if tab===6||tab===7}
+                {#key tab}<MediaSettings {prefs} speech={tab===7}/>{/key}
+            {:else if tab===8}
+                <Network {prefs}/>
             {:else}
                 <section class="about">
                     <img
                         alt=""
-                        src="/icon.svg"
+                        src="/icon.png"
                     />
-                    <h2>Pot</h2>
-                    <p>0.3.1 · 个人测试版</p>
+                    <h2>pico</h2>
+                    <p>Windows x64 · {version}</p>
+                    <div class="update-buttons">
+                        <button class="primary" disabled={checking || prefs.network==='offline'} onclick={checkUpdate}>
+                            {checking ? '正在检查…' : '检查更新'}
+                        </button>
+                        <button class="soft" onclick={openReleases}>GitHub 发布页</button>
+                    </div>
+                    {#if prefs.network==='offline'}
+                        <p>仅离线模式下无法检查更新</p>
+                    {:else if updateMessage}
+                        <p role="status">{updateMessage}</p>
+                    {:else}
+                        <p>仅在点击时查询 GitHub，不会自动下载安装。</p>
+                    {/if}
                     <p>基于 Pot 与 Saladict 的开源设计 · GPL-3.0</p>
+                    <p>内置 ECDICT 精简英汉词库 · MIT</p>
                 </section>
             {/if}
             {#if problem}<p

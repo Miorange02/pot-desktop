@@ -1,5 +1,8 @@
+pub mod local;
+pub mod plugin;
 mod signed;
 mod stream;
+pub mod transport;
 use reqwest::{Client, RequestBuilder, Url};
 use serde_json::{json, Value};
 use std::sync::LazyLock;
@@ -12,7 +15,7 @@ pub fn custom(id: &str) -> bool {
         .is_some_and(|v| v.len() == 36 && uuid::Uuid::parse_str(v).is_ok())
 }
 pub fn valid(id: &str) -> bool {
-    custom(id) || CATALOG.get(id).is_some()
+    custom(id) || plugin::valid_id(id) || CATALOG.get(id).is_some()
 }
 pub fn free(id: &str) -> bool {
     CATALOG[id]["free"] == true
@@ -24,7 +27,7 @@ fn protocol<'a>(id: &'a str, c: &'a Value) -> &'a str {
         CATALOG[id]["protocol"].as_str().unwrap_or(id)
     }
 }
-fn endpoint(raw: &str) -> Result<Url, String> {
+pub fn endpoint(raw: &str) -> Result<Url, String> {
     let url = Url::parse(raw).map_err(|_| "请输入完整接口地址")?;
     if !(url.scheme() == "https"
         || (url.scheme() == "http"
@@ -38,11 +41,30 @@ fn endpoint(raw: &str) -> Result<Url, String> {
     }
     Ok(url)
 }
+// Accept an origin, a /v2 base, or the full path of a compatible gateway.
+fn deepl_endpoint(config: &Value, key: &str) -> Result<Url, String> {
+    let raw = config["url"].as_str().unwrap_or("").trim();
+    if raw.is_empty() {
+        return endpoint(if key.ends_with(":fx") {
+            "https://api-free.deepl.com/v2/translate"
+        } else {
+            "https://api.deepl.com/v2/translate"
+        });
+    }
+    let mut url = endpoint(raw)?;
+    match url.path() {
+        "/" | "/v2" | "/v2/" => url.set_path("/v2/translate"),
+        _ => {}
+    }
+    Ok(url)
+}
+
 fn language<'a>(p: &str, s: &'a str) -> &'a str {
     match (p, s) {
         ("bing", _) | ("volcengine", "zh-Hant") => s,
         ("google", "zh-Hans") => "zh-CN",
-        ("baidu" | "baidu_field", "zh-Hant") => "cht",
+        ("yandex", "auto") => "",
+        ("baidu" | "baidu_field" | "niutrans", "zh-Hant") => "cht",
         ("youdao", "zh-Hans") => "zh-CHS",
         ("youdao", "zh-Hant") => "zh-CHT",
         ("baidu" | "baidu_field" | "youdao", _) => match s {
@@ -56,7 +78,6 @@ fn language<'a>(p: &str, s: &'a str) -> &'a str {
             "uk" => "ukr",
             _ => s,
         },
-        ("lingva", "zh-Hant") => "zh_HANT",
         ("caiyun" | "yandex", "zh-Hant") => "zh",
         (_, "zh-Hans") => "zh",
         (_, "zh-Hant") => "zh-TW",
@@ -156,16 +177,30 @@ pub fn build(
             }
         }
         let stream = c["stream"] == true;
+        let with_temperature = |mut body: Value| -> Result<Value, String> {
+            if let Some(t) = c["temperature"].as_f64() {
+                let max = if p == "claude" { 1.0 } else { 2.0 };
+                if !(0.0..=max).contains(&t) {
+                    return Err(format!("温度须在 0 到 {max} 之间"));
+                }
+                if p == "gemini" {
+                    body["generationConfig"] = json!({"temperature":t});
+                } else {
+                    body["temperature"] = json!(t);
+                }
+            }
+            Ok(body)
+        };
         let request = match p {
-            "responses" => req.json(&json!({
-                "model":model,"instructions":prompt,"input":text,"store":false,"stream":stream})),
-            "chat" => req.json(&json!({
-                "model":model,"stream":stream,"messages":[{"role":"system","content":prompt},{"role":"user","content":text}]})),
+            "responses" => req.json(&with_temperature(json!({
+                "model":model,"instructions":prompt,"input":text,"store":false,"stream":stream}))?),
+            "chat" => req.json(&with_temperature(json!({
+                "model":model,"stream":stream,"messages":[{"role":"system","content":prompt},{"role":"user","content":text}]}))?),
             "claude" => req
                 .header("anthropic-version", "2023-06-01")
-                .json(&json!({"model":model,"stream":stream,"max_tokens":4096,"system":prompt,"messages":[{"role":"user","content":text}]})),
-            "gemini" => req.json(&json!({
-                "system_instruction":{"parts":[{"text":prompt}]},"contents":[{"parts":[{"text":text}]}]})),
+                .json(&with_temperature(json!({"model":model,"stream":stream,"max_tokens":4096,"system":prompt,"messages":[{"role":"user","content":text}]}))?),
+            "gemini" => req.json(&with_temperature(json!({
+                "system_instruction":{"parts":[{"text":prompt}]},"contents":[{"parts":[{"text":text}]}]}))?),
             "deeplx" => req.json(&json!({
                 "source_lang":from,"target_lang":to.to_uppercase(),"text":text})),
             "json" => {
@@ -193,16 +228,19 @@ pub fn build(
                 req.query(&[("from", from)])
             }
         }
-        "google" => client
-            .get("https://translate.google.com/translate_a/single")
-            .query(&[("client", "gtx"), ("dt", "t"), ("sl", from), ("tl", to), ("q", text)]),
-        "ecdict" => {
-            if !target.starts_with("zh") || !text.chars().any(|c| c.is_ascii_alphabetic()) {
-                return Err("ECDICT 适合查询英汉单词和短语".into());
+        "google" => {
+            let url=if c["site"]=="web"{"https://translate.google.com/translate_a/single"}else{"https://translate.googleapis.com/translate_a/single"};
+            let params=[("client","at"),("sl",from),("tl",to),("hl",to),("dt","t"),("ie","UTF-8"),("oe","UTF-8"),("dj","1")];
+            if text.len()>1800{
+                client.post(url).query(&params).form(&[("q",text)])
+            }else{
+                client.get(url).query(&params).query(&[("q",text)])
             }
-            client.post("https://pot-app.com/api/dict").json(&json!({"text":text}))
         }
-        "bing_dict" => client.get("https://cn.bing.com/dict/search").query(&[("q", text)]),
+        "bing_dict" => {
+            let url=if c["site"]=="global"{"https://www.bing.com/dict/search"}else{"https://cn.bing.com/dict/search"};
+            client.get(url).header("accept-language","zh-CN,zh;q=0.9,en;q=0.8").query(&[("q",text),("mkt","zh-CN"),("setlang","zh-cn")])
+        },
         "cambridge_dict" => {
             if !matches!(source, "en" | "auto") || !text.chars().any(|v| v.is_ascii_alphabetic()) {
                 return Err("剑桥词典仅支持英文词条".into());
@@ -217,37 +255,8 @@ pub fn build(
             url.path_segments_mut().unwrap().push(lang).push(&text.trim().to_lowercase().replace(' ', "-"));
             client.get(url)
         }
-        "lingva" => {
-            let mut url = endpoint(c["url"].as_str().unwrap_or("https://lingva.ml"))?;
-            url.path_segments_mut().unwrap().pop_if_empty().extend(["api", "v1", from, to, &text.replace('/', "@@")]);
-            client.get(url)
-        }
-        "yandex" => client
-            .post("https://translate.yandex.net/api/v1/tr.json/translate")
-            .query(&[("id", format!("{}-0-0", uuid::Uuid::new_v4().simple())), ("srv", "android".to_owned())])
-            .form(&[("source_lang", from), ("target_lang", to), ("text", text)]),
-        "transmart" => client.post("https://transmart.qq.com/api/imt").json(&json!({
-                "header":{"fn":"auto_translation","client_key":format!("browser-pot-{}",uuid::Uuid::new_v4())},
-                "type":"plain",
-                "source":{"lang":from,"text_list":[text]},"target":{"lang":to}})),
-        "deepl" => {
-            let timestamp = (time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1000000) as u64;
-            let n = text.matches('i').count() as u64 + 1;
-            let stamp = if n > 1 { timestamp - timestamp % n + n } else { timestamp };
-            let source_lang = if from == "auto" { "auto".into() } else { from.split('-').next().unwrap().to_uppercase() };
-            let id = (100000 + (uuid::Uuid::new_v4().as_u128() % 100000) as u64) * 1000;
-            client.post("https://www2.deepl.com/jsonrpc").json(&json!({
-                "jsonrpc":"2.0","method":"LMT_handle_texts",
-                "params":{"splitting":"newlines",
-                    "lang":{"source_lang_user_selected":source_lang,"target_lang":to.split('-').next().unwrap().to_uppercase()},
-                    "texts":[{"text":text,"requestAlternatives":0}],"timestamp":stamp},"id":id}))
-        }
         "deepl_cloud" => {
-            let url = if key.ends_with(":fx") {
-                "https://api-free.deepl.com/v2/translate"
-            } else {
-                "https://api.deepl.com/v2/translate"
-            };
+            let url = deepl_endpoint(c, key)?;
             let lang = match target {
                 "zh-Hans" => "ZH-HANS",
                 "zh-Hant" => "ZH-HANT",
@@ -260,8 +269,15 @@ pub fn build(
             }
             client.post(url).header("Authorization", format!("DeepL-Auth-Key {key}")).json(&data)
         }
+        // Saladict 92b00b4: an empty source_lang selects automatic detection.
+        "yandex" => client
+            .post("https://translate.yandex.net/api/v1/tr.json/translate")
+            .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+            .query(&[("id", format!("{}-0-0", uuid::Uuid::new_v4().simple())), ("srv", "android".to_owned())])
+            .form(&[("source_lang",from),("target_lang",to),("text",text)]),
         "niutrans" => client
             .post("https://api.niutrans.com/NiuTransServer/translation")
+            .header("Accept", "application/json")
             .json(&json!({"from":from,"to":to,"apikey":key,"src_text":text})),
         "caiyun" => client
             .post("https://api.interpreter.caiyunai.com/v1/translator")
@@ -308,9 +324,26 @@ fn collect(data: &Value, pointer: &str, sep: &str) -> String {
 }
 pub fn parse(id: &str, c: &Value, data: &Value) -> Result<String, String> {
     let p = protocol(id, c);
+    if p == "niutrans"
+        && data["tgt_text"]
+            .as_str()
+            .is_none_or(|s| s.trim().is_empty())
+    {
+        let code = &data["error_code"];
+        let number = code
+            .as_str()
+            .unwrap_or("")
+            .parse::<u64>()
+            .ok()
+            .or_else(|| code.as_u64());
+        return Err(match number {
+            Some(n) => format!("小牛翻译返回错误码 {n}，请核对密钥、额度和语种"),
+            None => "小牛翻译未返回译文，请检查密钥和服务状态".into(),
+        });
+    }
     let result = match p {
+        "google" if data["sentences"].is_array() => collect(&data["sentences"], "/trans", ""),
         "google" => collect(&data[0], "/0", ""),
-        "ecdict" => dictionary(data),
         "responses" => data["output"]
             .as_array()
             .into_iter()
@@ -321,25 +354,19 @@ pub fn parse(id: &str, c: &Value, data: &Value) -> Result<String, String> {
         "gemini" => collect(&data["candidates"][0]["content"]["parts"], "/text", ""),
         "baidu" | "baidu_field" => collect(&data["trans_result"], "/dst", "\n"),
         "volcengine" => collect(&data["TranslationList"], "/Translation", "\n"),
-        "transmart" => collect(&data["auto_translation"], "", "\n"),
         "youdao" if data["basic"]["explains"].is_array() => {
             collect(&data["basic"]["explains"], "", "\n")
         }
-        "lingva" => data["translation"]
-            .as_str()
-            .unwrap_or("")
-            .replace("@@", "/"),
         _ => {
             let pointer = match p {
                 "bing" => "/0/translations/0/text",
-                "deepl" => "/result/texts/0/text",
                 "deepl_cloud" => "/translations/0/text",
                 "alibaba" => "/Data/Translated",
                 "tencent" => "/Response/TargetText",
                 "youdao" => "/translation/0",
+                "yandex" => "/text/0",
                 "niutrans" => "/tgt_text",
                 "caiyun" => "/target/0",
-                "yandex" => "/text/0",
                 "chat" => "/choices/0/message/content",
                 "deeplx" => "/data",
                 "json" => c["pointer"].as_str().unwrap_or(""),
@@ -353,6 +380,16 @@ pub fn parse(id: &str, c: &Value, data: &Value) -> Result<String, String> {
     };
     if result.trim().is_empty() {
         return Err("未找到译文，请检查语种、模型、密钥或结果路径".into());
+    }
+    if matches!(p, "chat" | "responses" | "claude" | "gemini") {
+        // Several compatible endpoints put private reasoning in a separate field, others use a leading tag.
+        if let Some(content) = result.trim_start().strip_prefix("<think>") {
+            return content
+                .split_once("</think>")
+                .map(|(_, s)| s.trim().to_owned())
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| "未收到最终译文".into());
+        }
     }
     Ok(result)
 }

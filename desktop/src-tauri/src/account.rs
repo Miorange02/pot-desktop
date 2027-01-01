@@ -61,15 +61,32 @@ fn name(id: &str) -> Vec<u16> {
         .encode_utf16()
         .collect()
 }
+fn configurable(id: &str) -> bool {
+    pico_services::custom(id)
+        || pico_services::plugin::valid_id(id)
+        || matches!(id, "vision" | "speech")
+}
 fn binding(id: &str, c: &Value) -> Value {
-    if pot_services::custom(id) {
+    if id == "deepl_cloud" {
+        // Existing credentials are bound to the automatic official endpoint (null).
+        match c["url"]
+            .as_str()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+        {
+            Some(url) => json!(["deepl_cloud", url]),
+            None => Value::Null,
+        }
+    } else if pico_services::plugin::valid_id(id) {
+        json!([c["url"], c["digest"]])
+    } else if configurable(id) {
         json!([c["url"], c["protocol"]])
     } else {
         Value::Null
     }
 }
 pub fn get(id: &str, c: &Value) -> Result<String, String> {
-    if pot_services::free(id) || (pot_services::custom(id) && c["hasKey"] != true) {
+    if pico_services::free(id) || (configurable(id) && c["hasKey"] != true) {
         return Ok(String::new());
     }
     let raw = vault::get(&name(id))?;
@@ -90,17 +107,23 @@ pub fn account(
     state: tauri::State<'_, crate::translate::Services>,
 ) -> Result<(), String> {
     let id = provider.as_str();
-    if window.label() != "settings" || !pot_services::valid(id) {
+    if window.label() != "settings" || !(pico_services::valid(id) || configurable(id)) {
         return Err("请在服务设置中操作".into());
+    }
+    if id == "local" {
+        return Ok(());
     }
     let target = name(id);
     if action == "delete" {
+        if pico_services::plugin::valid_id(id) {
+            crate::plugins::remove(id)?;
+        }
         if vault::get(&target).is_ok() {
             vault::delete(&target)?;
         }
         return Ok(());
     }
-    if action != "save" {
+    if action != "save" || pico_services::plugin::valid_id(id) {
         return Err("未知操作".into());
     }
     let secret = key.as_deref().unwrap_or("").trim();
@@ -111,18 +134,22 @@ pub fn account(
     } else {
         secret
     };
-    pot_services::build(
-        &state.client,
-        id,
-        &config,
-        effective,
-        "hello",
-        "auto",
-        "zh-Hans",
-    )?
-    .build()
-    .map_err(|_| "请检查接口配置")?;
-    if !secret.is_empty() && !pot_services::free(id) {
+    if matches!(id, "vision" | "speech") {
+        crate::media::remote_endpoint(&config)?;
+    } else {
+        pico_services::build(
+            &state.network("system")?,
+            id,
+            &config,
+            effective,
+            "hello",
+            "auto",
+            "zh-Hans",
+        )?
+        .build()
+        .map_err(|_| "请检查接口配置")?;
+    }
+    if !secret.is_empty() && !pico_services::free(id) {
         if !secret.bytes().all(|c| c.is_ascii_graphic()) {
             return Err("API Key 格式错误".into());
         }
@@ -131,8 +158,42 @@ pub fn account(
             return Err("凭据过长".into());
         }
         vault::put(&target, &blob)?;
-    } else if pot_services::custom(id) && config["hasKey"] != true && vault::get(&target).is_ok() {
+    } else if configurable(id) && config["hasKey"] != true && vault::get(&target).is_ok() {
         vault::delete(&target)?;
     }
     Ok(())
+}
+
+pub fn extension_values(id: &str, c: &Value, values: &Value) -> Result<(), String> {
+    let target = name(id);
+    if c["hasKey"] != true {
+        if vault::get(&target).is_ok() {
+            vault::delete(&target)?
+        }
+        return Ok(());
+    }
+    let items = values.as_object().ok_or("插件配置无效")?;
+    if items.is_empty() {
+        return get(id, c).map(drop);
+    }
+    if items.values().any(|v| !v.is_string()) {
+        return Err("插件字段须为文本".into());
+    }
+    let raw = json!({"binding":binding(id,c),"key":values.to_string()}).to_string();
+    if raw.len() > 2560 {
+        return Err("插件参数过长".into());
+    }
+    vault::put(&target, &raw)
+}
+
+#[test]
+fn deepl_key_binding_preserves_legacy_official_keys_and_separates_other_origins() {
+    let bind = |url: &str| binding("deepl_cloud", &json!({"url":url}));
+    assert_eq!(bind(""), Value::Null);
+    assert_eq!(binding("deepl_cloud", &json!({})), Value::Null);
+    assert_ne!(bind("https://gateway.example"), Value::Null);
+    assert_ne!(
+        bind("https://gateway.example"),
+        bind("https://other.example")
+    );
 }

@@ -1,11 +1,8 @@
 {
+  "local":{"name":"离线英汉词典","group":"词典","free":true,"offline":true,"icon":"local.svg"},
   "bing":{"name":"必应翻译","group":"翻译","free":true},
   "google":{"name":"谷歌翻译","group":"翻译","free":true},
-  "deepl":{"name":"DeepL 网页版","group":"翻译","free":true},
-  "transmart":{"name":"腾讯交互翻译","group":"翻译","free":true},
   "yandex":{"name":"Yandex","group":"翻译","free":true},
-  "lingva":{"name":"Lingva","group":"翻译","free":true,"url":"https://lingva.ml"},
-  "ecdict":{"name":"ECDICT 英汉词典","group":"词典","free":true},
   "bing_dict":{"name":"必应词典","group":"词典","free":true,"icon":"bing.svg"},
   "cambridge_dict":{"name":"剑桥词典","group":"词典","free":true},
   "openai":{"name":"OpenAI Responses","group":"AI","model":"gpt-4.1-mini","url":"https://api.openai.com/v1/responses","protocol":"responses"},

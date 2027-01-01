@@ -1,8 +1,7 @@
 <script lang="ts">
     import { invoke } from '@tauri-apps/api/core';
     import {
-        ArrowUp,
-        ArrowDown,
+        Activity,
         ArrowLeft,
         Plus,
         SlidersHorizontal,
@@ -12,10 +11,27 @@
         Check,
     } from '@lucide/svelte';
     import { tick } from 'svelte';
-    import { catalog, serviceName, logo, defaults, custom, protocols, extract, type Config } from './services';
-    import { toggle, reorder, type Preferences } from './preferences';
-    let { prefs }: { prefs: Preferences } = $props();
-    let view = $state<'list' | 'catalog' | 'edit'>('list');
+    import PluginEditor from './PluginEditor.svelte';
+    import {extension,pluginNames,sites} from './services';
+    import {scopes,dictionary} from './routing';
+    import {extract} from "./dictionary";
+    import { catalog, serviceName, logo, defaults, custom, protocols, type Config } from './services';
+    import ServiceOrder from './ServiceOrder.svelte';
+    import { toggle, type Preferences } from './preferences';
+    let { prefs,diagnostics }: { prefs: Preferences;diagnostics:()=>void } = $props();
+    function available(id:string){
+        const seen=new Set([selected]);
+        let next:string|undefined=id;
+        while(next){
+            if(seen.has(next))return false;
+            seen.add(next);
+            next=prefs.configs[next]?.after;
+        }
+        return true;
+    }
+    let view = $state<'list' | 'catalog' | 'edit'|'plugin'>('list');
+    let upload=$state<HTMLInputElement>(),file=$state<File>();
+    let installed=$derived(Object.keys(prefs.configs).filter(p=>extension(p)&&prefs.configs[p].manifest?.kind!=='translate'));
     let filter = $state('全部'),
         query = $state(''),
         selected = $state(''),
@@ -45,7 +61,8 @@
     }
     function edit(id: string) {
         selected = id;
-        draft = { ...defaults(id), ...prefs.configs[id] };
+        if(extension(id)){file=undefined;go('plugin');return}
+        draft = {scope:'auto',after:'',site:'',...defaults(id), ...prefs.configs[id] };
         go('edit');
     }
     function config() {
@@ -63,9 +80,21 @@
                 }
             }
         }
+        if (selected === 'deepl_cloud') {
+            const url = c.url?.trim() || '';
+            if (url !== (prefs.configs[selected]?.url || '') && draft.hasKey && !secret.trim())
+                throw '接口已更改，请重新输入密钥';
+            if (url) c.url = url;
+            else delete c.url;
+        }
         if (ai && !c.model?.trim()) throw '请填写模型名称';
         if (spec?.app && !c.app?.trim()) throw '请填写 ' + spec.app;
         if (!isCustom && !spec?.free && !c.hasKey) throw '请填写密钥';
+        if(c.after&&!available(c.after))throw '备用服务不可循环';
+        if(c.scope==='manual')delete c.after;
+        if(!c.after)delete c.after;
+        if(!c.site)delete c.site;
+        if(c.temperature==null)delete c.temperature;
         return c;
     }
     async function act(action: 'save' | 'test' | 'delete') {
@@ -77,13 +106,16 @@
                 await invoke('account', { action, provider: selected, config: {}, key: null });
                 prefs.order = prefs.order.filter((p) => p !== selected);
                 delete prefs.configs[selected];
+                for(const cfg of Object.values(prefs.configs)){
+                    if(cfg.after===selected){delete cfg.after;cfg.scope='manual'}
+                }
                 toggle(prefs, selected, false);
             } else {
                 const c = config();
                 const args = { provider: selected, config: c, key: secret.trim() };
                 if (action === 'test') {
                     notice =
-                        '测试成功 · ' + extract(selected, await invoke<string>('test_service', args)).slice(0, 120);
+                        '测试成功 · ' + extract(selected, await invoke<string>('test_service', {...args,config:{...c,network:prefs.network},sentence:false})).slice(0, 120);
                     return;
                 }
                 c.revision = Date.now();
@@ -119,42 +151,15 @@
                 }}><Plus />添加内置服务</button
             >
         </div>
-        <p>已启用的服务并行接收原文。点击名称配置，使用箭头排序。</p>
-        {#each prefs.order as p, i (p)}
-            <div class="service">
-                <button
-                    class="pick"
-                    onclick={() => edit(p)}
-                    ><img
-                        src={logo(p)}
-                        alt=""
-                    /><span>{serviceName(p, prefs.configs)}</span><ChevronRight /></button
-                >
-                <small>{custom(p) ? '自定义' : catalog[p].group}</small>
-                <button
-                    title="上移"
-                    disabled={!i}
-                    onclick={() => reorder(prefs, p, prefs.order[i - 1])}><ArrowUp /></button
-                >
-                <button
-                    title="下移"
-                    disabled={i === prefs.order.length - 1}
-                    onclick={() => reorder(prefs, p, prefs.order[i + 1])}><ArrowDown /></button
-                >
-                <input
-                    type="checkbox"
-                    aria-label={'启用' + serviceName(p, prefs.configs)}
-                    checked={prefs.enabled.includes(p)}
-                    onchange={(e) => toggle(prefs, p, e.currentTarget.checked)}
-                />
-            </div>
-        {:else}<p>尚未添加服务。</p>{/each}
+        <div class="row"><p>拖动左侧手柄排序，点击名称配置服务。</p><button class="diagnostics" onclick={diagnostics}><Activity/>检测服务</button></div>
+        {#if prefs.network==='offline'}<p class="ok">仅离线模式已开启，在线服务已暂停。</p>{/if}
+        <ServiceOrder {prefs} {edit}/>
     </section>
-    {#if prefs.order.length <= 2}
+    {#if prefs.order.length <= 5}
         <section>
             <h2>快速添加</h2>
             <div class="directory">
-                {#each ['google', 'bing_dict', 'cambridge_dict', 'ecdict', 'openai', 'deepseek_cloud'].filter((id) => !prefs.order.includes(id)) as id}
+                {#each ['local', 'google', 'bing_dict', 'cambridge_dict', 'niutrans', 'chatglm', 'deepseek_cloud', 'bing'].filter((id) => !prefs.order.includes(id)).slice(0,6) as id}
                     <button
                         class="tile"
                         onclick={() => edit(id)}
@@ -167,6 +172,25 @@
             </div>
         </section>
     {/if}
+    <section>
+        <div class="row">
+            <h2>Pot / Saladict 插件</h2>
+            <input hidden type="file" accept=".potext" bind:this={upload} onchange={()=>{
+                file=upload?.files?.[0];if(upload)upload.value='';
+                if(file){selected='';go('plugin')}
+            }}/>
+            <button class="soft" onclick={()=>upload?.click()}><Plus/>导入 .potext</button>
+        </div>
+        <p>支持轻量翻译、文字提取、发音和收藏脚本。不支持读写文件、数据库和启动外部程序。</p>
+        {#each installed as id}
+            <div class="service">
+                <button class="pick" onclick={()=>edit(id)}>{serviceName(id,prefs.configs)}<ChevronRight/></button>
+                <small>{pluginNames[prefs.configs[id].manifest!.kind]}</small>
+            </div>
+        {/each}
+    </section>
+{:else if view==='plugin'}
+    <PluginEditor {prefs} {file} provider={selected||undefined} done={()=>{file=undefined;go('list')}}/>
 {:else if view === 'catalog'}
     <section>
         <div class="row">
@@ -196,7 +220,7 @@
                         src={logo(id)}
                         alt=""
                     /><span
-                        >{item.name}<small>{item.free ? '免密钥' : item.app ? '应用 ID + 密钥' : 'API Key'}</small
+                        >{item.name}<small>{item.offline?'离线':id==='google'?'免密钥 · 实验':item.free ? '免密钥' : item.app ? '应用 ID + 密钥' : 'API Key'}</small
                         ></span
                     >{#if prefs.order.includes(id)}<Check class="ok" />{:else}<Plus />{/if}</button
                 >
@@ -254,19 +278,18 @@
                         ></label
                     >
                 {/if}
-                {#if isCustom || selected === 'lingva'}
-                    <label
-                        >{isCustom ? '完整接口地址' : 'Lingva 站点'}<input
-                            type="text"
-                            bind:value={draft.url}
-                            placeholder="https://example.com/v1/chat/completions"
-                        /></label
-                    >
-                    <p>
-                        使用 HTTPS，本机支持 HTTP。地址不含查询参数。{isCustom
-                            ? '更换地址或协议后请重新填写密钥。'
-                            : ''}
-                    </p>
+                {#if isCustom || selected === 'deepl_cloud'}
+                    <label>
+                        {isCustom ? '完整接口地址' : 'DeepL API 地址'}
+                        <input type="text" bind:value={draft.url} spellcheck="false"
+                            placeholder={isCustom?'https://example.com/v1/chat/completions':'留空自动选择 Free 或 Pro'} />
+                    </label>
+                    {#if selected==='deepl_cloud'}
+                        <p>可填站点根地址或完整翻译接口地址。根地址自动补 /v2/translate。自定义站点将收到密钥和原文，请只填写可信地址。</p>
+                    {/if}
+                    <p>使用 HTTPS，本机支持 HTTP。地址不含查询参数。更换地址或协议后请重新填写密钥。</p>
+                {:else if spec.offline}
+                    <p>本机 ECDICT 精简词库，约 8 万条英汉释义，支持常见变形。无需网络。</p>
                 {:else if spec.free}
                     <p>
                         {spec.group === '词典'
@@ -274,6 +297,24 @@
                             : '使用网页翻译接口，服务可用性可能变化。'}无需填写密钥。
                     </p>
                 {:else if spec.url}<p>直连 {new URL(spec.url).hostname}，使用你自己的 API 额度。</p>{/if}
+                {#if sites[selected]}
+                    <label>{spec.name}站点<select bind:value={draft.site}>
+                        {#each Object.entries(sites[selected]) as [value,host]}<option {value}>{host}</option>{/each}
+                    </select></label>
+                    <p>{selected==='google'?'部分网络需要代理。可在「网络检测」中设置代理、试用另一站点。':'支持中英互查。如遇验证页，可切换站点或选用离线词典。'}</p>
+                {/if}
+                <label>查询范围<select bind:value={draft.scope}>
+                    {#each Object.entries(scopes) as [value,label]}
+                        <option {value}>{value==='auto'?label+(dictionary(selected)?' · 单词和短语':' · 全部'):label}</option>
+                    {/each}
+                </select></label>
+                {#if draft.scope!=='manual'&&prefs.order.some(available)}
+                    <label>何时查询<select bind:value={draft.after}>
+                        <option value="">与其他服务同时查询</option>
+                        {#each prefs.order.filter(available) as p}<option value={p}>{serviceName(p,prefs.configs)}失败时</option>{/each}
+                    </select></label>
+                    {#if draft.after}<p>仅在指定服务请求失败且本服务符合查询范围时自动查询。主服务停用或跳过时可手动点开。</p>{/if}
+                {/if}
                 {#if ai || draft.protocol === 'json'}<label
                         >模型<input
                             type="text"
@@ -325,6 +366,7 @@
                             /></label
                         >
                     {/if}
+                    <label>温度<input type="number" min="0" max={ (spec?.protocol || draft.protocol)==='claude'?1:2} step="0.1" placeholder="留空使用模型默认值" bind:value={draft.temperature}/></label>
                     <label
                         >翻译提示词<textarea
                             rows="3"
@@ -355,10 +397,11 @@
                         /></label
                     >
                 {/if}
-                <p>测试只发送 hello，可能消耗服务额度。保存后立即启用。</p>
+                <p>{spec?.offline?'测试在本机查询 hello。':'测试只发送 hello，可能消耗服务额度。'}保存后立即启用。</p>
                 <div class="actions">
                     <button
                         class="soft"
+                        disabled={!spec?.offline&&prefs.network==='offline'}
                         onclick={() => act('test')}>测试连接</button
                     ><button
                         class="primary"
@@ -376,3 +419,7 @@
             </p>{/if}
     </section>
 {/if}
+
+<style>
+.diagnostics{flex-shrink:0;color:var(--accent);font-size:13px;}
+</style>
